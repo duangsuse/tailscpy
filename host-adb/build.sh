@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 # host-adb：Kotlin → dex（无构建系统，kotlinc + d8）。
-# 用法: ./build.sh [序列号]   给了序列号就把 hj.dex 推到 B 的 $HJDIR（默认 /data/local/tmp/hj）。
+# 用法: ./build.sh [序列号]   给了序列号就把 hj.dex 推到 B 的 $HJDIR（默认 /data/local/tmp/huoj）。
 # 往运行中的实例目录推新文件会让它崩（进程正映射着旧文件，60 §8）：host 在运行时用 ./run.sh 的“先停再推”。
 set -e
 cd ${0:A:h}
@@ -17,6 +17,6 @@ $D8 --release --min-api 29 --lib $AJAR --output out out/classes.jar $KLIB/kotlin
 mv out/classes.dex out/hj.dex
 ls -la out/hj.dex
 if [ -n "$1" ]; then
-  HD=${HJDIR:-/data/local/tmp/hj}
+  HD=${HJDIR:-/data/local/tmp/huoj}
   adb -s $1 shell "mkdir -p $HD" && adb -s $1 push out/hj.dex $HD/ >/dev/null && echo "已推送到 $1:$HD/hj.dex"
 fi

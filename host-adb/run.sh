@@ -11,7 +11,7 @@ CMD=start; case $1 in stop|status) CMD=$1; shift;; esac
 PORT=7701; [[ $1 == <-> ]] && { PORT=$1; shift; }
 S=${B:-$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')}
 [ -n "$S" ] || { echo "没有设备（adb devices 为空；多台时设 B=<序列号>）" >&2; exit 1; }
-D=${HJDIR:-/data/local/tmp/hj}
+D=${HJDIR:-/data/local/tmp/huoj}
 A() { adb -s $S "$@" 9>&-; }   # 不让（可能被顺带拉起的）adb server 继承锁
 RUN=/tmp/huoj/run; mkdir -p $RUN
 exec 9>$RUN/device.$S.lock

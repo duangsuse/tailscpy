@@ -155,8 +155,8 @@ async function p8() {
   const keys = ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale', 'disable_window_blurs']
   const get = () => keys.map(k => adb('shell', `settings get global ${k}`))
   const o = await openApp('com.android.settings'); if (!o.ok) return { error: o.err }
-  const orig = JSON.parse(adb('shell', 'cat /data/local/tmp/hj/restore.json')), applied = get()
-  const t0 = Date.now(); adb('shell', `kill -9 $(cat /data/local/tmp/hj/pid.${process.env.PORT || 7701})`)
+  const orig = JSON.parse(adb('shell', 'cat /data/local/tmp/huoj/restore.json')), applied = get()
+  const t0 = Date.now(); adb('shell', `kill -9 $(cat /data/local/tmp/huoj/pid.${process.env.PORT || 7701})`)
   let back = null
   while (Date.now() - t0 < 4000) { const v = get(); if (keys.every((k, i) => v[i] === orig[k] || (orig[k] === null && v[i] === 'null'))) { back = Date.now() - t0; break } await sleep(100) }
   return { orig, appliedDuringSession: applied, restoredAfterMs: back, verdict: back !== null && back <= 2000 ? '通过' : '不通过', note: '含 adb 往返开销' }

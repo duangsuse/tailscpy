@@ -8,14 +8,14 @@
 ## 一条命令拉起测试 / 录制环境
 
 ```sh
-./dev.sh            # 产物软链到 /tmp/huoj → 缺产物才构建 → 起 B 上的 host → 录制器 http://localhost:8800/ + 查看页静态服务 :8765，打印查看页 URL
+./dev.sh            # 产物软链到 /tmp/huoj → 缺产物才构建 → 起 B 上的 host → 录制器 http://localhost:8800/ + 查看页静态服务 :8766，打印查看页 URL
 ./dev.sh status     # 各部分状态 + 当前是谁在驱动会话
 ./dev.sh logs       # host / 录制器日志末尾
 ./dev.sh stop       # 停录制器和 host（B 的动画 / 模糊设置随之还原）
 ./dev.sh --build    # 强制重新构建再拉起
 ```
 
-序列号取 `B=<adb 序列号>`（只有一台设备可省略）；端口 `HJ_PORT`（host 调试口，默认 7701）、`HJ_REC_PORT`（录制器，默认 8800）、`HJ_VIEW_PORT`（查看页，默认 8765）。查看页 URL 带 B 的地址、证书 hash 和 token（`#b=…&h=…&t=…`），优先 tailnet 地址，其次同一 Wi-Fi 的局域网地址（dev.sh 给 host 加了 `--lan`）。已在跑的部分直接复用，不会重启（录制器里未保存的草稿不会丢）。
+序列号取 `B=<adb 序列号>`（只有一台设备可省略）；端口 `HJ_PORT`（host 调试口，默认 7701）、`HJ_REC_PORT`（录制器，默认 8800）、`HJ_VIEW_PORT`（查看页，默认 8766）。查看页 URL 带 B 的地址、证书 hash 和 token（`#b=…&h=…&t=…`），优先 tailnet 地址，其次同一 Wi-Fi 的局域网地址（dev.sh 给 host 加了 `--lan`）。已在跑的部分直接复用，不会重启（录制器里未保存的草稿不会丢）。
 
 **旁观**：录制器页面同时是旁观窗口——不管会话是录制器、场景 runner、探针还是 Claude 开的，左侧都实时显示 B 的虚拟屏，标签页标题和状态行显示 `👁 <谁> · <包名>`。
 
@@ -69,7 +69,7 @@ node e2e/hc.mjs png /tmp/huoj/e2e/out/f.png        # 当前帧（无状态栏）
 node e2e/hc.mjs '{"cmd":"tap","x":540,"y":1066,"settle":{},"stack":true}'
 node e2e/hc.mjs '{"cmd":"wheel","x":500,"y":1600,"v":-0.6}'    # 滚轮（格），精确像素公式见 e2e/lib/wheel.mjs
 node e2e/hc.mjs back | key code=4 | text s=你好 | clipget | close
-node e2e/hc.mjs rec_start dir=/data/local/tmp/hj/rec/x … rec_stop    # 语料录制；也可 host 参数 --record <目录>
+node e2e/hc.mjs rec_start dir=/data/local/tmp/huoj/rec/x … rec_stop    # 语料录制；也可 host 参数 --record <目录>
 ```
 
 ## 构建与推送

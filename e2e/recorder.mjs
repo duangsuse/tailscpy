@@ -184,6 +184,18 @@ const routes = {
   },
   'GET /api/replay': async (req, res) => json(res, { ok: true, job }),
   // 保存此重录：草稿 → 正式 case。name 留空 = 覆盖原来的 <包名>.jsonl；截图目录一并替换。
+  // 录制器重启后（host / 录制器被重启过）从磁盘草稿恢复步骤：每步都已写盘，只是内存里的列表没了。只恢复到可保存，不重开 App
+  'GET /api/drafts': async (req, res) => json(res, { ok: true, drafts: fs.readdirSync(path.join(CASES, DRAFT)).filter(f => f.endsWith('.jsonl')).map(f => {
+    const ls = fs.readFileSync(path.join(CASES, DRAFT, f), 'utf8').split('\n').filter(Boolean); return { pkg: f.slice(0, -6), steps: ls.length - 1, mtime: fs.statSync(path.join(CASES, DRAFT, f)).mtimeMs } }).filter(d => d.steps > 0) }),
+  'POST /api/draft-load': async (req, res) => {
+    const { pkg } = await body(req)
+    if (!/^[\w.]+$/.test(pkg)) return json(res, { ok: false, err: '包名不合法' })
+    if (rec) return json(res, { ok: false, err: '正在录 ' + rec.pkg })
+    const f = path.join(CASES, DRAFT, pkg + '.jsonl'); if (!fs.existsSync(f)) return json(res, { ok: false, err: '没有草稿' })
+    const lines = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+    rec = { pkg, lines, n: lines.length - 1 }
+    json(res, { ok: true, pkg, steps: Array.from({ length: rec.n }, (_, i) => display(i)) })
+  },
   'POST /api/save': async (req, res) => {
     if (!rec || rec.n < 1) return json(res, { ok: false, err: '没有可保存的录制' })
     const { name: given } = await body(req)

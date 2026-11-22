@@ -3,7 +3,7 @@ package hj
 import java.io.File
 
 // 用法（在 B 上，经 adb shell 的 app_process 启动）：
-//   app_process -Djava.class.path=/data/local/tmp/hj/hj.dex /system/bin hj.MainKt [--port 7701] [--record <目录>]
+//   app_process -Djava.class.path=/data/local/tmp/huoj/hj.dex /system/bin hj.MainKt [--port 7701] [--record <目录>]
 // 启动顺序（60 §1）：1 读遗留设置并还原  2 装未捕获异常处理器  3 起调试口  4 等 open（设置 / 虚拟屏 / A11y / App 都在 open 里按序做）
 
 fun main(args: Array<String>) {
@@ -37,7 +37,7 @@ fun main(args: Array<String>) {
         val sess = Session(dbg, pf, a11y, settings); dbg.session = sess
         // `[popup]` / `*` 过 adb shell 会被当成 glob：命令行里写 popup / any
         allow.split(',').filter { it.isNotBlank() }.map { it.trim() }.map { when (it) { "popup" -> "[popup]"; "any" -> "*"; else -> it } }.forEach { sess.allow.add(it) }
-        sess.start(File("/data/local/tmp/hj"), netPort, lan, emptyList(), viewer, keepS)
+        sess.start(File("/data/local/tmp/huoj"), netPort, lan, emptyList(), viewer, keepS)
     }
     dbg.serve()
     dbg.closeSession()

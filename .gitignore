@@ -5,6 +5,7 @@
 /viewer/dist
 /bench/out
 /e2e/out
+/e2e/cases/.draft
 /node_modules/
 /*.log
 .run/

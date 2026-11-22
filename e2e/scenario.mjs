@@ -57,7 +57,7 @@ async function resolveBy(sel) {
 async function runOnce(sc, pkg) {
   const marks = {}, log = []
   const ctx = { c: null, F: null, final: null }
-  const recDir = `/data/local/tmp/hj/rec/${pkg}-${sc.name}-${Date.now()}`
+  const recDir = `/data/local/tmp/huoj/rec/${pkg}-${sc.name}-${Date.now()}`
   for (const [op, a] of sc.steps) {
     const t0 = Date.now()
     if (op === 'open') {
@@ -148,7 +148,7 @@ async function runLive(sc, pkg) {
       log.push(`waitStable ${v.idle ? '空闲' : '超时未空闲'} rx=${v.rx_bytes}B`)
     } else if (op === 'mark') {
       await vaIdle(); marks[a] = await snap()
-      if (process.env.HJ_DUMP) { await h.ok({ cmd: 'frame_file', path: `/data/local/tmp/hj/mark-${a}.png` }); await h.ok({ cmd: 'va_dump', path: `/data/local/tmp/hj/mark-${a}.rgba` }) }   // 调试：B 的帧和 A 的画面各存一份
+      if (process.env.HJ_DUMP) { await h.ok({ cmd: 'frame_file', path: `/data/local/tmp/huoj/mark-${a}.png` }); await h.ok({ cmd: 'va_dump', path: `/data/local/tmp/huoj/mark-${a}.rgba` }) }   // 调试：B 的帧和 A 的画面各存一份
     }
     else if (op === 'tap') {
       c ??= await mainScrollable(h)

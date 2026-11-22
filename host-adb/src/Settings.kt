@@ -8,7 +8,7 @@ import java.io.File
  * 原值在修改之前写到 restore.json；还原发生在四处：正常退出、崩溃处理器、独立看门狗子进程、下次启动兜底。
  * 看门狗是一个 `sh` 循环，每 0.5s `kill -0 <host_pid>`；host 被 kill -9 之后 1–2 秒内读 restore.json 还原。
  */
-class Settings(private val dir: File = File("/data/local/tmp/hj")) {
+class Settings(private val dir: File = File("/data/local/tmp/huoj")) {
     companion object {
         /** key → 会话中的值。animator_duration_scale 默认 0，可调（`animator` 参数）。 */
         val KEYS = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale", "disable_window_blurs")

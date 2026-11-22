@@ -90,7 +90,7 @@ es.onmessage = e => { const m = JSON.parse(e.data); geom = { w: m.w, h: m.h }; l
 // ── 信息、App 列表 ──
 async function loadInfo() {
   const i = await (await fetch('/api/info')).json()
-  const A = `adb -s ${i.serial}`, D = '/data/local/tmp/hj'
+  const A = `adb -s ${i.serial}`, D = '/data/local/tmp/huoj'
   $('cmds').textContent = [
     `${A} shell 'kill $(cat ${D}/pid.${i.hostPort})'   # 停 host（看门狗 0.5s 内还原设置）`,
     `${A} shell cat ${D}/log.${i.hostPort}.txt        # host 日志`,
@@ -128,6 +128,12 @@ async function restore() {
     for (const s of st.rec.steps) show(s, true)
     history.replaceState(null, '', '#' + encodeURIComponent(st.rec.pkg)); $('save').disabled = false
     status(`录制中：${st.rec.pkg}（刷新后已恢复 ${st.rec.steps.length} 步）`, 'ok')
+  } else if (!st.rec && (await (await fetch('/api/drafts')).json()).drafts.filter(d => !want || d.pkg === want).sort((a, b) => b.mtime - a.mtime)[0]) {
+    const d = (await (await fetch('/api/drafts')).json()).drafts.filter(d => !want || d.pkg === want).sort((a, b) => b.mtime - a.mtime)[0]
+    status(`磁盘上有 ${d.pkg} 的未保存草稿（${d.steps} 步，录制器 / host 重启过）`, '', [`恢复草稿以便保存`, async () => {
+      const r = await post('/api/draft-load', { pkg: d.pkg }); if (!r.ok) return status('恢复失败：' + r.err, 'err')
+      $('steps').innerHTML = ''; for (const s of r.steps) show(s, true); $('app').value = d.pkg; sess = { pkg: d.pkg }; $('save').disabled = false
+      status(`已恢复 ${d.pkg} 的 ${r.steps.length} 步草稿：可“保存此重录”（App 会话已不在，继续录要重新打开）`, 'ok') }])
   } else if (want && [...$('app').options].some(o => o.value === want)) {
     // 不自动重开：刷新 / 旁观时重开会抢走别人（场景 runner、探针）正在驱动的会话。要人点一下
     status(`上次录的是 ${want}，没有草稿`, '', [`重新打开 ${want}`, () => { $('app').value = want; openApp() }])
