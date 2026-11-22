@@ -6,9 +6,9 @@ import java.io.File
  * 会话期间关掉窗口/转场/Animator 动画和窗口模糊（IDEA：启用时 host 关掉或缩短动画；实测一次页面转场 1.69MB → 92KB）。
  * 设备全局设置，可能有多个守护进程实例（不同端口）同时用：原值存 anim.saved，每个正在用的实例在 anim.users/<端口> 留一个文件，
  * 最后一个释放的实例才恢复。正常关闭、进程退出（SIGTERM）都会释放；被 SIGKILL 的实例其文件会残留，下次同端口启动时清掉。
- * 手动恢复：rm -r /data/local/tmp/hj/anim.users; settings put global window_animation_scale 1.0（transition_animation_scale、animator_duration_scale 同理）。
+ * 手动恢复：rm -r $MM2DIR/anim.users; settings put global window_animation_scale 1.0（transition_animation_scale、animator_duration_scale 同理）。
  */
-class Anim(port: Int, dir: File = File("/data/local/tmp/hj")) {
+class Anim(port: Int, dir: File) {
     private val keys = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale", "disable_window_blurs")
     private val saved = File(dir, "anim.saved")
     private val users = File(dir, "anim.users")

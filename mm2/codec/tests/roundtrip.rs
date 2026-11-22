@@ -513,7 +513,7 @@ fn press_highlight_before_page_change_still_counts_as_stable() {
     }
     e.set_time(2000);
     let back = rt(&mut e, &mut d, page(0)).unwrap();
-    assert!(back.stat.pool_rows as usize >= H / 2 && back.ops.len() < 8000, "返回应大部分贴池（高亮块把贴池段切开，残差要补；整页重发约 66KB），实际 {} 行 {} 字节", back.stat.pool_rows, back.ops.len());
+    assert!(back.stat.pool_rows as usize >= H / 2 && back.ops.len() < 8_000, "返回应大部分贴池（高亮块把贴池段切开，残差要补；整页重发约 66KB），实际 {} 行 {} 字节", back.stat.pool_rows, back.ops.len());
 }
 
 // ───────────── 多位移 / 滚动画布 / 长截图 / 运行时参数 ─────────────

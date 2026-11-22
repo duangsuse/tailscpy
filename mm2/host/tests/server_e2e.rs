@@ -14,7 +14,7 @@ const H: usize = 480;
 const TOKEN: Token = [7; 32];
 
 fn start(port: u16) -> Arc<Server> {
-    let srv = Server::new(Cfg { port, webdir: "/nonexistent".into(), token: TOKEN, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into(), pipe: Some(format!("/tmp/hj-test-ctl.{port}").into()), tailscale: false });
+    let srv = Server::new(Cfg { port, webdir: "/nonexistent".into(), token: TOKEN, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into(), pipe: Some(format!("/tmp/mm2-test-ctl.{port}").into()), tailscale: false });
     srv.listen().unwrap();
     srv
 }
@@ -403,7 +403,7 @@ fn pipe_file_commands() {
     let mut dec = Decoder::new(W, H, 4);
     feed(&mut c, &srv, &mut dec, sid, &screen(0));
     std::thread::sleep(Duration::from_millis(300)); // 等 mkfifo
-    let pipe = format!("/tmp/hj-test-ctl.{port}");
+    let pipe = format!("/tmp/mm2-test-ctl.{port}");
     let out = format!("{pipe}.out");
     let say = |cmd: &str| {
         let _ = std::fs::remove_file(&out);
@@ -432,7 +432,7 @@ fn pipe_file_commands() {
 #[test]
 fn pipe_as_plain_file() {
     let port = 18743;
-    let file = std::path::PathBuf::from(format!("/tmp/hj-test-cmdfile.{port}"));
+    let file = std::path::PathBuf::from(format!("/tmp/mm2-test-cmdfile.{port}"));
     let srv = start(port);
     let mut c = Client::connect(port);
     let (sid, kt) = open(&mut c, &srv);
@@ -443,7 +443,7 @@ fn pipe_as_plain_file() {
         std::thread::spawn(move || s.poll_file(&f));
     }
     std::thread::sleep(Duration::from_millis(300));
-    let out = format!("{}.out", "/tmp/hj-test-ctl.18743"); // 结果文件跟配置里的 pipe 路径走
+    let out = format!("{}.out", "/tmp/mm2-test-ctl.18743"); // 结果文件跟配置里的 pipe 路径走
     let ask = |append: bool, text: &str| {
         let _ = std::fs::remove_file(&out);
         let mut o = std::fs::OpenOptions::new();

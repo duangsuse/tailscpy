@@ -4,17 +4,17 @@
 # ///
 """端到端：B 上守护进程（daemon/run.sh 已起）+ 查看器页面自动脚本，量 触摸→画面 延迟，逐帧 0px 校验。
 用法: e2e/run.py --app com.miui.calculator --auto calc [--phone A序列号] [--w 540 --h 1200 --dpi 240] [--timeout 120]
-  默认用 PC 无头 Chrome；--phone 则经 `adb -s A reverse` 让 A 手机的 Chrome 打开（A 端 localhost:8000 → PC:8000 → adb forward → B）。
+  默认用 PC 无头 Chrome；--phone 则经 `adb -s A reverse` 让 A 手机的 Chrome 打开（A 端 localhost:端口 → PC:端口 → adb forward → B）。
 白名单之外的 App 服务端会拒绝。结果取自 B 的 GET /stats（含页面 POST 的 /report）。"""
 import argparse, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--app", default="com.miui.calculator"); ap.add_argument("--auto", default="calc", choices=["calc", "scroll", "fling", "wheel", "back", "canvas"])   # mm1 查看器支持的脚本
-ap.add_argument("--port", type=int, default=8000); ap.add_argument("--phone", default="")
+ap.add_argument("--port", type=int, default=int(os.environ.get("MM2_PORT", "8200"))); ap.add_argument("--phone", default="")
 ap.add_argument("--w", type=int, default=540); ap.add_argument("--h", type=int, default=1200); ap.add_argument("--dpi", type=int, default=240)
 ap.add_argument("--serial", default=""); ap.add_argument("--fps", type=int, default=0); ap.add_argument("--no-verify", action="store_true"); ap.add_argument("--timeout", type=int, default=120); ap.add_argument("--hold", type=int, default=0, help="报告后保持会话 N 秒（便于另开终端 screencap 对照）")
 a = ap.parse_args()
-tok = open(f"/tmp/hj-token.{a.port}").read().strip()
+tok = open(f"/tmp/mm2/token.{a.port}").read().strip()
 base = f"http://localhost:{a.port}"
 def stats():
     try: return json.load(urllib.request.urlopen(base + "/stats", timeout=3))

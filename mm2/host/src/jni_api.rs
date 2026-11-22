@@ -59,7 +59,7 @@ pub extern "system" fn Java_hj_Native_start<'l>(
     EV_LEN.store(n, Release);
     let webdir: std::path::PathBuf = jstr(&mut env, &webdir).into();
     // 命令管道与导出目录放在 web 目录的上一级：<dir>/ctl.<端口>、<dir>/dump/
-    let base = webdir.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| "/data/local/tmp/hj".into());
+    let base = webdir.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| "/data/local/tmp/mm2".into());
     let cfg = Cfg {
         port: port as u16,
         pipe: Some(base.join(format!("ctl.{port}"))),

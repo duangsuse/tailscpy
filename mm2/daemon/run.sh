@@ -1,10 +1,10 @@
 #!/usr/bin/env zsh
-# 在 B 上启动守护进程并做 adb forward（会先把 daemon/out 推过去）。用法: ./run.sh <B序列号> [端口=8000] [fps=60] [zstd级别=3] [历史帧=4]
-# 令牌写到 /tmp/hj-token.$PORT。停止: ./run.sh <B序列号> <端口> stop（只写 stop = 8000）
-S=${1:?B 的序列号}; PORT=${2:-8000}
-D=${HJDIR:-/data/local/tmp/hj}
+# 在 B 上启动守护进程并做 adb forward（会先把 daemon/out 推过去）。用法: ./run.sh <B序列号> [端口=8200] [fps=60] [zstd级别=3] [历史帧=4]
+# 令牌写到 /tmp/mm2/token.$PORT。停止: ./run.sh <B序列号> <端口> stop（只写 stop = $MM2_PORT 或 8200）
+S=${1:?B 的序列号}; PORT=${2:-${MM2_PORT:-8200}}
+D=${MM2DIR:-/data/local/tmp/mm2}
 stop() { adb -s $S shell "for p in \$(ps -A -o PID,ARGS | grep '[h]j.MainKt .*libhj_host.so $PORT ' | awk '{print \$1}'); do kill \$p; done; rm -f $D/pid.$PORT" || true; adb -s $S forward --remove tcp:$PORT 2>/dev/null || true; }
-if [ "$2" = stop ]; then PORT=8000; stop; exit 0; fi
+if [ "$2" = stop ]; then PORT=${MM2_PORT:-8200}; stop; exit 0; fi
 if [ "$3" = stop ]; then stop; exit 0; fi   # ./run.sh <B> 8002 stop
 stop; sleep 0.5
 # 重启前把最近一次 build.sh 的产物（daemon/out/）推到 $D：这样 run.sh 起的永远是最新构建，不会悄悄起旧文件。
@@ -19,7 +19,7 @@ fi
 # 令牌按设备持久化（在设备上）：换了令牌，之前配对过的 A 端就连不上了（自动重连也会一直失败）
 adb -s $S shell "mkdir -p $D && { [ -s $D/token ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > $D/token; }" >/dev/null
 TOK=$(adb -s $S shell "cat $D/token" | tr -d '\r\n')
-echo -n $TOK > /tmp/hj-token.$PORT
+mkdir -p /tmp/mm2; echo -n $TOK > /tmp/mm2/token.$PORT
 adb -s $S shell -n "cd $D && (setsid nohup app_process -Djava.class.path=$D/hj.dex /system/bin hj.MainKt $D/libhj_host.so $PORT $TOK $D/web ${3:-60} ${4:-3} ${5:-4} > $D/log.$PORT.txt 2>&1 < /dev/null & echo \$! > $D/pid.$PORT)"
 adb -s $S forward tcp:$PORT tcp:$PORT
 for i in {1..30}; do sleep 0.3; curl -s -m 1 localhost:$PORT/stats >/dev/null && break; done
