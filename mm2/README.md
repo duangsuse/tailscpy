@@ -32,7 +32,8 @@ mkdir -p $CARGO_TARGET_DIR $TMPDIR /tmp/mm2
 | 真机 e2e（延迟分段、逐帧 0px、长截图对账） | `e2e/run.py --port 8201 --app com.android.settings --auto wheel\|scroll\|fling\|back\|canvas` | 是 |
 | 语料基线（模拟时钟 33 ms） | `cargo run --release -p hj-codec --example corpus -- ~/corpus/razr-20261117` | 否 |
 | 消融 | `cargo run --release -p hj-codec --example ablate -- ~/corpus/razr-20261117` | 否 |
-| bench 闸门 / `dev.sh` / 录制器 | 待做（N8.2 / N3.5 / N8.1） | — |
+| **一条命令拉起**（缺产物 / 源码更新才构建 → 推到 B → 起 host → 转发 → 打印查看页地址；已在跑就复用） | `./dev.sh`（`status` / `logs` / `stop [--force]`；测试实例 `MM2_PORT=8201 MM2DIR=/data/local/tmp/mm2-test ./dev.sh`） | 是 |
+| bench 闸门 / 录制器 | 待做（N8.2 / N8.1） | — |
 
 语料正在被采集时（`pgrep -f '[r]ig.py'` 有输出）不要跑 corpus / ablate。
 
