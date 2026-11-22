@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Host } from './lib/host.mjs'
+import { Host, ownerName } from './lib/host.mjs'
 import { diffPng } from './lib/png.mjs'
 import { loadCase, runCase } from './lib/replay.mjs'
 
@@ -19,6 +19,7 @@ const files = args.length ? args.map(f => path.resolve(f)) : fs.readdirSync(path
 if (!files.length) { console.error('没有 case：先用 node e2e/recorder.mjs 录制'); process.exit(2) }
 
 const h = await new Host(HOSTP).connect()
+await h.lease(ownerName('run'))
 let fail = 0
 for (const f of files) {
   const c = loadCase(f)

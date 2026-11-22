@@ -5,13 +5,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { Host, sleep } from './lib/host.mjs'
+import { Host, sleep, ownerName } from './lib/host.mjs'
 import { decodePng } from './lib/png.mjs'
 import { estimateShift } from './lib/shift.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const [name = 'all', ...pkgs] = process.argv.slice(2)
 const h = await new Host(+(process.env.PORT || 7701)).connect()
+await h.lease(ownerName('probe'))
 const shot = async () => decodePng(Buffer.from((await h.ok({ cmd: 'frame', fmt: 'png' })).data, 'base64'))
 const S = { change: 0.005, settle_ms: 500, timeout_ms: 4000 }
 const apps = pkgs.length ? pkgs : (await h.ok({ cmd: 'apps' })).apps

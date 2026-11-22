@@ -78,6 +78,13 @@ const img = $('screen')
 let geom = { w: 1080, h: 2640 }
 const es = new EventSource('/api/stream')
 let lastFrameAt = 0
+// 旁观：别的工具（场景 runner / 探针 / Claude）在驱动会话时，标题栏和状态行显示是谁
+es.addEventListener('st', e => {
+  const m = JSON.parse(e.data), own = m.lease?.owner
+  const watching = m.pkg && !m.rec && (own || !sess)
+  document.title = (watching ? `👁 ${own || '调试口'} · ${m.pkg} — ` : '') + '活镜录制器'
+  if (watching && !busy) status(`旁观：${own || '调试口（无租约）'} 正在驱动 ${m.pkg}（display ${m.display}）。选 App 会接管会话`, 'busy')
+})
 es.onmessage = e => { const m = JSON.parse(e.data); geom = { w: m.w, h: m.h }; lastFrameAt = Date.now(); img.src = 'data:image/jpeg;base64,' + m.img }
 
 // ── 信息、App 列表 ──

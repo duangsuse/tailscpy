@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { Host, sleep } from './lib/host.mjs'
+import { Host, sleep, ownerName } from './lib/host.mjs'
 import { classify, inject, encodeStep, decodeStep, shotName } from './lib/steps.mjs'
 import { loadCase, runCase } from './lib/replay.mjs'
 
@@ -83,9 +83,16 @@ let pumping = false
 let since = -1, disp = -2   // 预览已推送到的帧序号与所属虚拟屏；换会话后 host 的帧序号从头计，display 变了就不再用旧的 since
 async function pump() {
   if (pumping) return; pumping = true
+  let stAt = 0
   while (subs.size) {
     try {
-      if (!session) { await sleep(200); continue }
+      // 不管会话是谁开的（本录制器 / 场景 runner / 探针）都推画面：录制器页面同时是旁观窗口
+      if (Date.now() - stAt > 1000) {
+        stAt = Date.now()
+        const st = await prev.call({ cmd: 'status' })
+        const m = `event: st\ndata: ${JSON.stringify({ pkg: st.pkg ?? null, display: st.display, lease: st.lease ?? null, rec: rec?.pkg ?? null })}\n\n`
+        for (const s of subs) s.write(m)
+      }
       const r = await prev.call({ cmd: 'frame', fmt: 'jpeg', scale: 0.5, q: 65, since, disp })
       if (!r.ok) { await sleep(200); continue }
       disp = r.display
@@ -134,6 +141,7 @@ const routes = {
     const { pkg, wait } = await body(req)
     if (!/^[\w.]+$/.test(pkg)) return json(res, { ok: false, err: '包名不合法' })
     const info = await ensureHost()
+    await act.lease('recorder(人工)', { force: true })   // 人优先：接管自动化工具正在驱动的会话
     const r = await act.call({ cmd: 'open', pkg })
     if (!r.ok) return json(res, r)
     session = { pkg, w: r.w, h: r.h, dpi: r.dpi }; since = -1
@@ -152,6 +160,7 @@ const routes = {
     const file = path.join(CASES, pkg + '.jsonl')
     if (!fs.existsSync(file)) return json(res, { ok: false, err: '没有这个 case：' + file })
     await ensureHost()
+    await act.lease('recorder(人工回放)', { force: true })
     const c = loadCase(file)
     rec = null; g = null; session = { pkg, w: c.meta.w, h: c.meta.h, dpi: c.meta.dpi }; since = -1
     job = { pkg, tol: tol ?? 0.001, steps: c.steps.map(s => ({ i: s.i, ev: s.ev, want: '/shots/' + s.shot })), results: [], running: true }
@@ -233,7 +242,8 @@ http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
-      subs.add(res); req.on('close', () => subs.delete(res)); pump(); return
+      subs.add(res); since = -1   // 新订阅者要先拿到当前帧（画面静止时不会再有新帧）
+      req.on('close', () => subs.delete(res)); pump(); return
     }
     if (req.method === 'GET' && url.pathname.startsWith('/shots/')) {
       const p = path.resolve(CASES, decodeURIComponent(url.pathname.slice(7)))

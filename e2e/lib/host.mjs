@@ -35,7 +35,24 @@ export class Host {
   }
   /** 同 call，但 ok:false 时抛错。 */
   async ok(req) { const r = await this.call(req); if (!r.ok) throw new Error(`${req.cmd}: ${r.err}`); return r }
+  /**
+   * 取驱动租约（独占防冲突，见 host-adb/src/Debug.kt）：租约绑在这条连接上，断开即释放。
+   * 自动化工具不抢（force=false）：别人在驱动时等 waitMs，仍不行就抛错；人工录制器用 force=true 接管。
+   */
+  async lease(owner, { force = false, waitMs = +(process.env.HJ_LEASE_WAIT_MS ?? 0) } = {}) {
+    const t0 = Date.now()
+    for (let said = false; ; ) {
+      const r = await this.call({ cmd: 'lease', owner, force })
+      if (r.ok) return r
+      if (!r.busy || Date.now() - t0 >= waitMs) throw new Error(`${r.err}（${Math.round((r.lease?.sinceMs ?? 0) / 1000)}s）。等它结束，或设 HJ_LEASE_WAIT_MS 排队等待`)
+      if (!said) { console.error(`… ${r.err}，排队等待（最多 ${Math.round(waitMs / 1000)}s）`); said = true }
+      await sleep(1000)
+    }
+  }
   close() { this.sock?.destroy() }
 }
+
+/** 驱动方的名字：工具名 + 本机 pid，出现在别人收到的 busy 提示里。 */
+export const ownerName = tool => `${tool}#${process.pid}`
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms))

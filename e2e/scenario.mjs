@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { Host, sleep } from './lib/host.mjs'
+import { Host, sleep, ownerName } from './lib/host.mjs'
 import { diffPng } from './lib/png.mjs'
 import { mainScrollable, calibrate, scrollBy, shotOf } from './lib/wheel.mjs'
 
@@ -23,6 +23,7 @@ const IGN = []; for (let v; (v = opt('--ignore')); ) IGN.push(v.split('-').map(N
 const [which = 'all', ...pkgArg] = args
 const names = which === 'all' ? fs.readdirSync(path.join(here, 'scenarios')).map(f => f.replace(/\.mjs$/, '')) : [which]
 const h = await new Host(PORT).connect()
+await h.lease(ownerName('scenario'))
 const pkgs = pkgArg.length ? pkgArg : (await h.ok({ cmd: 'apps' })).apps
 const dev = (await h.ok({ cmd: 'ping' })).dev.replace(/[^A-Za-z0-9]+/g, '-')
 const S = { change: 0.005, settle_ms: 500, timeout_ms: 4000, ignore: IGN }
