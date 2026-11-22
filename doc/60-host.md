@@ -93,7 +93,7 @@ com.and96.aggregator_news  com.aefyr.sai
 
 - 需要知道：虚拟屏上那个任务的栈深、栈顶 Activity（包名 / 类名）。
 - 首选任务栈变化的回调；拿不到就在每次输入之后查询一两次（旧项目用 `dumpsys activity`，一次几十毫秒）。
-- 只反映 Activity 栈。同一个 Activity 里的 Fragment / Compose 导航不改变它，这类换页只靠 A11y 窗口事件和像素判断（[20](20-pages.md) §2）。
+- 只反映 Activity 栈。同一个 Activity 里的 Fragment / Compose 导航不改变它，这类换页只靠 A11y 窗口事件和像素判断（[20](20-pages.md) §2）。人工用例里这很常见：计算器、qpython 文件管理器的 Back 前后栈深与栈顶 Activity 完全一样（[80](80-corpus-bench.md) §9）。
 - 栈深为 1 且当前页不是模态页 → `Page.at_root = true`。
 
 ## 8. 进程健壮性（旧项目踩过的坑）

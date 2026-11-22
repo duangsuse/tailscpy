@@ -21,6 +21,7 @@
 ## 3. B 怎么移动采集头
 
 > **实现约束**：精确滚轮像素公式、容器响应类型判定、预测滚动提前量、自适应档位等**启发式与规则集合**集中放在独立文件（`rd/src/heuristics.rs` / host 侧对应独立规则文件），方便对照 bench 单独调优。
+
 **首选：注入鼠标滚轮事件**，坐标落在滚动区内。
 
 - **精确像素公式**：Android 把 `AXIS_VSCROLL` 轴值乘 `getScaledVerticalScrollFactor()`（默认 `64dp × density`，420dpi 下为 168 px/轴单位；`NestedScrollView` 取 theme 的 list item height）后取整成像素。要精确滚动 $N$ 像素，注入轴值取 `(N + 0.5) / factor`（同时命中截断与四舍五入），并配 `SOURCE_MOUSE`（边缘不触发拉伸回弹，`RecyclerView` 不触发 fling）。

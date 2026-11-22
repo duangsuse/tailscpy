@@ -1,7 +1,7 @@
 # 活镜投屏 · 开发计划
 
 > IDEA.md 是金标准。本文是总览和入口，展开内容在 `doc/`；两者冲突以 IDEA 为准。
-> 执行者从 [doc/90-tasks.md](doc/90-tasks.md) 开始，按顺序做。
+> 执行者从 [doc/90-tasks.md](doc/90-tasks.md) 开始，按阶段文件（91–95）里的顺序做。
 
 A = 浏览器（或手机浏览器）里的查看端；B = 被控的 Android 设备。
 A→B：白名单开 / 点 / 滑 / 返。B→A：单画布画面。
@@ -77,7 +77,8 @@ flowchart LR
 | [60-host](doc/60-host.md) | B 端启动顺序、虚拟屏、A11y、注入、设置还原、白名单、平台探针 |
 | [70-viewer](doc/70-viewer.md) | 输入映射、合成顺序、history、l / r 调试面、OPFS |
 | [80-corpus-bench](doc/80-corpus-bench.md) | 现有语料的结构建议、录制格式、场景、bench、与 scrcpy 对比、消融 |
-| [90-tasks](doc/90-tasks.md) | 给执行者的任务顺序，每项带“怎么确认” |
+| [90-tasks](doc/90-tasks.md) | 给执行者的入口：用法、通用规则、阶段地图（先读这个） |
+| [91-m0](doc/91-m0.md) · [92-m1](doc/92-m1.md) · [93-m2](doc/93-m2.md) · [94-m3](doc/94-m3.md) · [95-m4-m6](doc/95-m4-m6.md) | 各阶段的任务块：读 / 做 / 确认 / 卡住时 |
 
 ## 6. 里程碑
 

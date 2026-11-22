@@ -84,7 +84,7 @@ corpus/
 | `dialog` | 打开弹窗 → 关闭，重复 | 下层页面不重发；关闭后没有像素字节 |
 | `long-list-steady` | 匀速滚一个长列表 | 白块指标 |
 | `scrollbar-jump` | 跳到列表远处再跳回 | 画面最终正确；回到已见位置没有像素字节；远跳落零散段，滚回对齐后合并，长截屏坐标不错位 |
-| `taps-in-place` | 计算器连续按键 | 按下高亮不进画布（结束后画布等于初始） |
+| `taps-in-place` | 计算器连续按键 | 按下高亮不进画布：键盘区（显示区之外）逐像素等于初始；显示区的数字是永久变化，`commit_ms` 后经 `Commit` 并入画布 |
 | `image-heavy` | 新闻 / NewPipe 首屏并滚动 | 记图片层字节；文字区域逐像素一致 |
 | `tab-switch` | NewPipe 切 tab 再切回 | 切回没有像素字节（M6 之前只记录，不要求） |
 | `editor-type` | qpython 编辑器里输入一段文字 | 每次按键的下行很小；光标闪烁不进画布 |
@@ -93,11 +93,14 @@ corpus/
 
 每个白名单 App 至少有 `cold-open`、`enter-back`；有列表的再加 `scroll-down-up` 和 `scroll-then-tap`。
 
+**适用性**：内容来自网络或自身不确定的页面，同一场景两次录制必然不一致，性质不成立。这类 App 对该场景标“跳过 + 原因”，不改性质、不放宽比对；哪些 App 适用见 §9 的表。
+
 ## 5. 场景 runner（`e2e/`，`appi.js` 的精简重写）
 
 - 场景 = 一个 JS 文件，导出步骤数组。步骤原语：`open(pkg)`、`tap(选择器)`、`scrollBy(距离, 速度)`、`scrollTo(选择器)`、`back()`、`type(文本)`、`waitStable()`、`mark(名字)`、`disconnect()` / `reconnect()`。
 - 选择器基于 host 给出的节点树（resource-id、文本），不写死坐标，所以换设备也能跑。
 - `disconnect()` / `reconnect()` 在录制时只打标记；bench 在标记处模拟断线和重新握手。
+- **和 `e2e/` 现状的关系**：`e2e/README.md` 记载的人工录制 / 回放（`recorder.mjs`、`run.mjs`）和场景 runner（`scenario.mjs`）已经存在；本节是它的目标形态，不是重写要求。动手前先照 README 跑一遍，只补缺口（任务 07）。
 - runner 通过 `adb forward` 连 host 的调试口（[60](60-host.md) §10）。**不经过 Appium server**：UiAutomation 只能有一个持有者，host 已经占用了。
 - 一条命令录一个场景；一条命令录全部（每个 App × 适用的场景）。命令写进 README。
 
@@ -146,3 +149,28 @@ corpus/
 要逐个评估的特性：位移 / 画布（本地滚动）、页面缓存（返回）、Overlay、行引用、跨页引用、无损精灵、有损图片、预取、超高虚拟屏，以及 [40](40-codec.md) §12 的候选项。
 
 收益不明显、又增加复杂度的特性不进默认配置，并在报表里写明。
+
+## 9. 人工用例（`e2e/cases/`）：清单与读出的事实
+
+人工录制格式见 `e2e/README.md`。9 份用例，同一台设备（motorola razr 40，SDK 35，1080×2640，420 dpi），录于 2026-11-20。**当前检出里 `cases/<用例名>/` 的截图目录是空的**（本地不入库）：要比对截图，先在真机上重放或重录。`com.android.calendar` 与 `com.sirma.mobile.bible.android` 没有人工用例（日历只有空的 `.draft/` 目录）。
+
+| 包 | 步数 | 内容 | 能当哪个场景的骨架 | 适用性 |
+|---|---|---|---|---|
+| `com.android.settings` | 7 | 滑动、点进子页（栈深 2）、滑动、Back、再点进、滑动；多步带 `reignored` 忽略带（有一段 428–2644 行，超过屏高一半） | `scroll-down-up`、`enter-back` | 适用，但子页有动态内容，需忽略带 |
+| `com.absinthe.libchecker` | 8 | 3 次滑动、2 次底栏点按、滑动、点进 `LibsActivity`（栈深 2）；没有 Back | `scroll-down-up` | 滚动适用（P1 精确）；`enter-back` 不稳定（e2e/README） |
+| `com.aefyr.sai` | 10 | 底栏点按、多次长滑动 | `scroll-down-up` | 适用；滑动的静止耗时约 1170 ms |
+| `com.and96.aggregator_news` | 8 | **Open 时空白**；菜单开 / 关；4 个底栏标签；滑动 | `dialog`、`tab-switch`（只看结构） | 内容来自网络，`image-heavy` / 像素性质一律跳过 |
+| `com.azefsw.audioconnect` | 7 | 点标签；**抽屉打开（整屏 2640 行变化）**、点抽屉项、Back 关抽屉，再来一遍 | `dialog`、M6 Drawer | 适用 |
+| `com.miui.calculator` | 7 | 切“换算”、点单位、按 8、9（仅 142 行变化）、**Back（栈深不变，1391 行变化）**、点菜单 | `taps-in-place`、同 Activity 内换页 | 适用 |
+| `de.szalkowski.activitylauncher` | 7 | 2 次滑动、2 次底栏点按、滑动、点设置（栈深 2） | `scroll-down-up` | 滚动近似；`enter-back` 不稳定 |
+| `InfinityLoop1309.NewPipeEnhanced` | 5 | 切“订阅”“收藏”标签、开抽屉、点工具栏 | `tab-switch`、M6 | 内容来自网络，只看结构 |
+| `org.qpython.qpy` | 11 | Splash → 编辑器 → 主页 → 文件管理（栈深 2）→ 点条目 → **连续 3 次 Back（栈深不变，行数 1067 / 1086 / 123）** → 设置 → 滑动 | `editor-type`、文件界面、同 Activity 内换页 | 部分适用；`enter-back` 不稳定 |
+
+**从用例读出、必须写进实现的事实**
+
+1. **`Open` 步的静止耗时全是 0**（700 ms 时整屏仍在变，`volatile` 是整屏）；aggregator 在 700 ms 时 `rows = 0`（空白，等网络）。所以首屏不能以“稳定”为前提，`BlankFrame` 要持续超过 `blank_ms` 才报，期间照常发 `Fill`（[50](50-protocol.md) §6、[10](10-dataflow.md) §7）。
+2. **Back 不一定改 Activity 栈**：计算器、qpython 文件管理器、audioconnect 关抽屉，Back 前后 `stack` 都是同一个 `[深度, Activity]`，但画面变了。换页判定必须靠像素 + A11y 窗口事件；`Pop` / `Replace` 以“新 PageId 是否在栈里”判定，不看栈深（[20](20-pages.md) §6）。
+3. **整屏变化不等于换页**：抽屉打开、qpython 的 Activity 切换都是 `rows = 2640`。能求出 `dim` 才当模态页，否则按普通页整屏发（[20](20-pages.md) §6）。
+4. **永久的原地小变化**：计算器按键只变 142 行（显示区），但数字会留下来，必须走 `Overlay → Commit`，不能当瞬态丢掉（任务 20）。
+5. **滑动**：回放时轨迹重采样为 30 ms 间隔、每步 ≤ 60 px（本文件上面“手势确定性”）；用例里一次滑动 700–1500 px。SAI 每次滑动静止要约 1170 ms，其他多在 500 ms 的下限，所以 `settle_ms` 不能比 700 小。
+6. **不适用就跳过，不改用例**：网络内容页（aggregator、NewPipe 内容区）、设置子页的动态部分，两次录制必然不同。用例需要改就重录，不为通过验收去改 jsonl。
