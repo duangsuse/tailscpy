@@ -28,7 +28,28 @@ const S: any = (window as any).__hj = {
   w: 0, h: 0, connected: false, editable: false, apps: [] as any[], params: [] as any[], pkg: '', stats: null as any,
   rxBytes: 0, rxWin: [] as [number, number][], txMsgs: 0, verifyFail: 0, applyErr: '', lastSeq: 0, rtt: [] as number[], probe: '', mask: 0, replaced: false,
 }
-;(window as any).__hj = { S, sendUp: (m: any) => send(m), canvasHash: () => canvasHash(), snapshot: (k?: number) => snapshot(k) }
+;(window as any).__hj = { S, sendUp: (m: any) => send(m), canvasHash: () => canvasHash(), snapshot: (k?: number) => snapshot(k), exportLong: () => exportLong() }
+/** 长截屏（23b）：当前 Scroll 画布的已知范围，没有内容的行留透明。返回 PNG dataURL */
+async function exportLong(): Promise<string> {
+  if (!SC?.known) return ''
+  const [y0, y1] = SC.known, w = SC.rect.w, h = y1 - y0, mem = wasm.memory.buffer
+  const img = new ImageData(w, h)
+  for (let y = y0; y < y1; y++) {
+    const t = Math.floor(y / TILE), ptr = wasm.rd_scroll_tile_ptr(t); if (!ptr) continue
+    img.data.set(new Uint8Array(mem, ptr + (y - t * TILE) * w * 4, w * 4), (y - y0) * w * 4)
+  }
+  // 右缘窄带待定的行（运动中路过、B 没在停稳时见过）：用左邻列延伸（93 任务 23b 允许，占比另计）
+  const d = img.data; let pend = 0
+  for (let r = 0; r < h; r++) {
+    const o = r * w * 4; if (!d[o + 3]) continue
+    let x = w - 1; while (x > 0 && !d[o + x * 4 + 3]) x--
+    if (x < w - 1) { pend++; for (let i = x + 1; i < w; i++) d.copyWithin(o + i * 4, o + x * 4, o + x * 4 + 4) }
+  }
+  S.longPending = pend / Math.max(1, h)
+  const oc = new OffscreenCanvas(w, h); oc.getContext('2d')!.putImageData(img, 0, 0)
+  const b = await oc.convertToBlob({ type: 'image/png' }); const u8 = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000))
+  return 'data:image/png;base64,' + btoa(s)
+}
 /** 测试用：直接从 wasm 内存合成 A 当前看到的画面（区域 0 + Scroll 区域按本地视口），不依赖 requestAnimationFrame。返回 PNG dataURL */
 async function snapshot(k = 0.5): Promise<string> {
   const W = S.w, H = S.h, mem = wasm.memory.buffer
@@ -397,7 +418,10 @@ function renderPanel() {
     <div class="row"><span>校验失败</span><span>${S.verifyFail}</span></div>
     <div class="row"><span>显示缩放</span><span>${((S.scale || 0) * 100).toFixed(0)}%${S.scale && S.scale !== 1 ? '（非 1:1，文字会被重采样）' : ''}</span></div>
     <div><button id="pr">网络探针 P5</button> <span>${S.probe}</span></div>
+    ${SC ? `<h4>滚动区</h4><div class="row"><span>视口 / 已知</span><span>${Math.round(SC.vy) - 1048576} / ${SC.known ? (SC.known[0] - 1048576) + '…' + (SC.known[1] - 1048576) + (SC.known[2] ? ' 顶' : '') + (SC.known[3] ? ' 底' : '') : '—'}</span></div>
+      <div class="row"><span>区域</span><span>${SC.rect.x},${SC.rect.y} ${SC.rect.w}×${SC.rect.h}</span></div><button id="xl">导出长截屏 PNG</button>` : ''}
     <h4>参数</h4>${ctl}<h4>操作</h4><button id="rc">断开重连</button>`
+  if ($('xl')) $('xl').onclick = async () => { const u = await exportLong(); if (!u) return toast('还没有内容'); const a = document.createElement('a'); a.href = u; a.download = `${S.pkg || 'page'}-long.png`; a.click() }
   p.querySelectorAll('input[type=range]').forEach((el: any) => el.onchange = () => { send({ Tune: { scope: 'Global', key: el.dataset.k, val: +el.value } }) })
   ;($('pr')).onclick = async () => { S.probe = '测量中…'; for (let i = 0; i < 40; i++) { send({ Ping: { t: Math.round(performance.now() * 1000) } }); await new Promise(r => setTimeout(r, 60)) }
     send({ Probe: { bytes: 4 << 20 } }) }
