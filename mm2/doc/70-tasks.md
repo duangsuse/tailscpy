@@ -73,7 +73,7 @@
 
 | 阶段 | 做什么 | 做完后能看到 | 状态 |
 |---|---|---|---|
-| **N0** 基线与脚手架 | 复制 mm1 进 `mm2/`、隔离端口与目录、README oneliner、免真机回归、mm1 基线数字 | 一条命令构建 + 测试 + 回归全过；`bench/baseline/mm1-*.txt` | ☐ |
+| **N0** 基线与脚手架 | 复制 mm1 进 `mm2/`、隔离端口与目录、README oneliner、免真机回归、mm1 基线数字 | 一条命令构建 + 测试 + 回归全过；`bench/baseline/mm1-*.txt` | N0.1–N0.5 ☑，N0.6（真机基线）待做 |
 | **N1** 传输换库 | axum（HTTP + WS）+ wtransport，删手写件 | mock_b 与真机上 WS / WT 都通；帧率不比基线差 > 10% | ☐ |
 | **N2** 结构重构 | 拆 `server.rs`、拆 `encode()` 的阶段、常量提到参数表 | bench 输出与重构前**逐字节一致** | ☐ |
 | **N3** 平台层补齐 | 设置还原合并、白名单与策略、A11y 图片矩形、熄屏探针、调试口与租约 | kill -9 后设置 3 s 内还原；只能开白名单 App | ☐ |
@@ -413,3 +413,10 @@
 <日期> Nx.y 完成 | 确认命令 | 关键数字
 <日期> STUCK Nx.y | 现象 | 已试 | 怀疑 | 需要的决策
 ```
+
+2026-11-22 N0.1 完成 | `cargo test --workspace` | 58 个测试全 ok（codec 2+32+6、host 3+10、proto 5）；codec/host 的文档同步测试读 `doc/PROTOCOL.md`（mm1 基线副本）；没带 `codec/webp`
+2026-11-22 N0.2 完成 | N0.2 的 grep 输出为空；`daemon/build.sh` exit 0 | .so 2.9 MB；`codec/tests/roundtrip.rs` 的字节数断言 `8000` 写成 `8_000`（不是端口）
+2026-11-22 N0.3 完成 | `mise ls`；`./check.sh` 三步全过 | `.mise.toml` 的 rust 用 `stable`（固定 1.100.0 会让 mise 去下载没装的工具链，cargo 失败）；dev.sh / 录制器 / 闸门的命令待后续阶段
+2026-11-22 N0.4 完成 | `viewer/test.sh` exit 0 | 触摸→首个变化帧中位 24–35 ms；长截图逐像素相同；0px 校验 通过 42 / 失败 0 / 丢失 0
+2026-11-22 N0.5 完成 | `ablate --clock-ms 33 / 200` | 全开 65708.0 KB / 44580.2 KB，与文档 65.7 / 44.6 MB 偏差 0%；0px 失败 0；关池在 200 ms 下 +65%、33 ms 下 +12%；`ablate` 新增 `--clock-ms`；tag `mm2-baseline`
+2026-11-22 N0.6 未做 | 设备 ZY22HDF6WJ 在线，但上面有 huoj 的实例（pid 22912，调试口 7701，`/data/local/tmp/hj`），mm2 还没有租约（N3.5） | 先问用户再起测试实例
