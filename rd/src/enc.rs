@@ -39,6 +39,24 @@ struct ScrollEnc {
     last_head: i64,
 }
 
+/// 观测（goal-fix §4，不改行为）：l 面板 / net_stats / bench 报表都读它
+#[derive(Clone, Debug, Default)]
+pub struct Obs {
+    /// O1 命中偏移直方图：被判为“A 缺”、且 A 在该内容位置已有别的版本的有信息量行，在 known 的 ±8 行内找相同 hash，
+    /// 下标 k+8 计数（k=0 不用）；下标 17 = 附近找不到（内容真的变了）
+    pub hist: [u64; 18],
+    /// O3：Regions 修正次数（含 Scroll 区域新建 / 撤销 / 吸顶切出）、最近一次的矩形
+    pub n_regions: u64,
+    pub last_regions: String,
+    /// O3：进入跟随模式（R3）的次数与最近原因
+    pub n_follow: u64,
+    pub follow_why: String,
+    /// O3：Clear 次数
+    pub n_clear: u64,
+    /// O3：空闲复核（R6）发现的不一致行数
+    pub n_recheck_bad: u64,
+}
+
 /// 一个在途的 Overlay（B 端记账）：它盖住的行（键 = Fixed 的屏幕 y / Scroll 的画布 y）及发出时每行的 hash
 struct Ov { id: u32, region: u16, k0: i64, hashes: Vec<u64>, since: u64 }
 
@@ -88,6 +106,7 @@ pub struct Encoder {
     hold_since: Option<u64>,
     /// 这一帧因“注入了滚动但位移还认不出”被按住（等图片加载稳定）：调用方过一会儿要再编一次，且这期间没有位移不能当成“滚不动”
     pub holding: bool,
+    pub obs: Obs,
 }
 
 /// `defer`：有“像素上像照片、但 A11y 还没确认”的条带被压后了（图片先别当无损发），调用方过一会儿要再编一次
@@ -118,7 +137,7 @@ impl Encoder {
         Encoder {
             w, h, cur: vec![0; w * h * 4], shadow: vec![0; w * h * 4], cur_hash: vec![0; h], info: vec![false; h], stale: vec![true; h],
             a_hash: vec![0; h], a_valid: vec![false; h], layer: vec![0; w * h], fmask: Mask::full(w as u32), hints: vec![], defer_since: None,
-            scroll: None, proposal: None, expect: None, last_dy: 0, allow_change_until: 0, ovs: vec![], next_ov: 1, last_shift_ms: 0, img_sig: HashMap::new(), defer_sent: HashMap::new(), dedupe_on: true, n_shift: 0, n_reset: 0, n_unexplained: 0, n_pin: 0, n_rows_new: 0, n_rows_changed: 0, skip_prev_diff: false, last_unexplained: (0, 0), dbg_log: Default::default(), a11y_dirs: None, hold_since: None, holding: false,
+            scroll: None, proposal: None, expect: None, last_dy: 0, allow_change_until: 0, ovs: vec![], next_ov: 1, last_shift_ms: 0, img_sig: HashMap::new(), defer_sent: HashMap::new(), dedupe_on: true, n_shift: 0, n_reset: 0, n_unexplained: 0, n_pin: 0, n_rows_new: 0, n_rows_changed: 0, skip_prev_diff: false, last_unexplained: (0, 0), dbg_log: Default::default(), a11y_dirs: None, hold_since: None, holding: false, obs: Obs::default(),
         }
     }
 
@@ -341,6 +360,19 @@ impl Encoder {
         committed
     }
 
+    fn note_regions(&mut self, now_ms: u64) {
+        let r = self.scroll.as_ref().map(|s| s.rect);
+        self.obs.n_regions += 1; self.obs.last_regions = format!("{r:?}"); self.dbg(now_ms, format!("regions scroll={r:?}"));
+    }
+
+    /// 观测量（键, 值）：进 Stats.extra，A 的 l 面板显示
+    pub fn obs_pairs(&self) -> Vec<(String, f64)> {
+        let o = &self.obs; let mut v: Vec<(String, f64)> = vec![];
+        for (i, &n) in o.hist.iter().enumerate() { if n > 0 { v.push((if i == 17 { "obs.hist.none".into() } else { format!("obs.hist.{}", i as i64 - 8) }, n as f64)) } }
+        v.push(("obs.regions".into(), o.n_regions as f64)); v.push(("obs.follow".into(), o.n_follow as f64)); v.push(("obs.clear".into(), o.n_clear as f64)); v.push(("obs.recheck_bad".into(), o.n_recheck_bad as f64));
+        v
+    }
+
     fn regions_msg(&self) -> Vec<Region> {
         let mut v = vec![Region { id: 0, kind: RegionKind::Fixed { anchor: 0, z: 0 }, rect: Rect { x: 0, y: 0, w: self.w as u32, h: self.h as u32 }, start_y: 0 }];
         if let Some(s) = &self.scroll { v.push(Region { id: 1, kind: RegionKind::Scroll, rect: s.rect, start_y: s.head as i32 }) }
@@ -378,7 +410,7 @@ impl Encoder {
             }
         }
         for y in rect.y..rect.y + rect.h { self.a_valid[y as usize] = false }
-        if old.is_some() { ops.push(Op::Clear { region: 1 }) }   // 换了区域（换页）：A 的 Scroll 画布清空重来
+        if old.is_some() { ops.push(Op::Clear { region: 1 }); self.obs.n_clear += 1 }   // 换了区域（换页）：A 的 Scroll 画布清空重来
         ops.push(Op::Head { region: 1, y: ORIGIN as i32 });
         self.scroll = Some(s);
         Some(self.regions_msg())
@@ -392,6 +424,7 @@ impl Encoder {
         let mut ops: Vec<Op> = vec![];
         self.last_dy = 0; self.holding = false;
         let mut regions = self.sync_scroll(p, &mut ops, now_ms);
+        if regions.is_some() { self.note_regions(now_ms) }
         self.reconcile_edges();
         let (smask, scroll_rows) = match &self.scroll { Some(s) => (Some(s.smask.clone()), s.rect.y as usize..(s.rect.y + s.rect.h) as usize), None => (None, 0..0) };
         for y in 0..h {
@@ -413,7 +446,7 @@ impl Encoder {
         if self.scroll.is_some() {
             let before = self.scroll.as_ref().map(|s| s.rect);
             rows += self.encode_scroll(p, now_ms, defer_on, level, strip, &mut ops, &mut scroll_img_ops, &mut deferred);
-            if self.scroll.as_ref().map(|s| s.rect) != before { regions = Some(self.regions_msg()) }   // 吸顶 / 吸底的行被切出去了
+            if self.scroll.as_ref().map(|s| s.rect) != before { regions = Some(self.regions_msg()); self.note_regions(now_ms) }   // 吸顶 / 吸底的行被切出去了
         }
         let scroll_rows = match &self.scroll { Some(s) => s.rect.y as usize..(s.rect.y + s.rect.h) as usize, None => 0..0 };
 
@@ -577,10 +610,15 @@ impl Encoder {
             }
         }
         if s.head < 1024 || s.head > 2 * ORIGIN as i64 { reset = true }
-        if reset { self.n_reset += 1; self.allow_change_until = now_ms + 1500; let s = self.scroll.as_mut().unwrap(); s.known.clear(); s.lit.clear(); s.pending.clear(); self.ovs.retain(|o| o.region != 1); self.img_sig.retain(|k, _| k.0 != 1); self.defer_sent.clear(); let s = self.scroll.as_mut().unwrap(); s.head = ORIGIN as i64; s.at_top = false; s.at_bottom = false; dy = 0; ops.push(Op::Clear { region: 1 }); self.expect = None; }
+        if reset { self.n_reset += 1; self.allow_change_until = now_ms + 1500; let s = self.scroll.as_mut().unwrap(); s.known.clear(); s.lit.clear(); s.pending.clear(); self.ovs.retain(|o| o.region != 1); self.img_sig.retain(|k, _| k.0 != 1); self.defer_sent.clear(); let s = self.scroll.as_mut().unwrap(); s.head = ORIGIN as i64; s.at_top = false; s.at_bottom = false; dy = 0; ops.push(Op::Clear { region: 1 }); self.obs.n_clear += 1; self.expect = None; }
         let s = self.scroll.as_mut().unwrap();
         // 缺的行（内容坐标）
         let mut missing: Vec<bool> = (0..rh).map(|i| s.known.get(&(s.head + i as i64)) != Some(&ch[i])).collect();
+        // O1：A 在这里已有别的版本的有信息量行，是不是就在附近（坐标漂移）
+        for i in 0..rh { let cy = s.head + i as i64;
+            if !missing[i] || !info[i] || !s.known.contains_key(&cy) { continue }
+            let k = (1..=8i64).flat_map(|d| [d, -d]).find(|&k| s.known.get(&(cy + k)) == Some(&ch[i]));
+            self.obs.hist[k.map_or(17, |k| (k + 8) as usize)] += 1 }
         // 已知内容行上的原地变化：别直接写画布，先包成 Overlay（20 §5）。刚滚动过的那一阵，列表异步出图 / 条目重新绑定会先闪一个占位态再变回已缓存的样子，
         // 这类变化先压住 `hold_known_ms`：中途变回已缓存的版本就一个字节都不用发
         let hold = p.get("hold_known_ms") as u64; let use_ov = p.get("overlay") > 0.5;

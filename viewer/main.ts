@@ -28,8 +28,9 @@ const S: any = {
   w: 0, h: 0, connected: false, editable: false, apps: [] as any[], params: [] as any[], pkg: '', stats: null as any,
   rxBytes: 0, rxWin: [] as [number, number][], txMsgs: 0, verifyFail: 0, applyErr: '', lastSeq: 0, rtt: [] as number[], probe: '', mask: 0, replaced: false,
   sc: null as any, vy: 0, follow: true, vel: 0, missing: 0, lastUser: 0, lastScrollT: 0, viewSent: 0, imgFail: 0,
+  composeMs: [] as number[], applyMs: [] as number[], rxLocal: 0, txLocal: 0,   // O4：合成 / Tx 应用耗时，本地滚动期间收到的字节
 }
-;(window as any).__hj = { S, sendUp: (m: any) => send(m), canvasHash: () => canvasHash(), scrollBy: (dy: number) => userScroll(dy), viewHash: () => viewHash() }
+;(window as any).__hj = { S, pct: (a: number[], p: number) => pct(a, p), sendUp: (m: any) => send(m), canvasHash: () => canvasHash(), scrollBy: (dy: number) => userScroll(dy), viewHash: () => viewHash() }
 let cv = $('cv') as HTMLCanvasElement, ctx = cv.getContext('2d')!
 const ov = $('ov') as HTMLCanvasElement, octx = ov.getContext('2d')!
 
@@ -75,6 +76,7 @@ async function readStream(rs: ReadableStream<Uint8Array>, on: (body: Uint8Array)
     while (true) {
       const { value, done } = await r.read(); if (done) break
       S.rxBytes += value.length; S.rxWin.push([performance.now(), value.length])
+      if (localScrolling()) S.rxLocal += value.length
       const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb
       while (buf.length >= 4) {
         const n = new DataView(buf.buffer, buf.byteOffset).getUint32(0, true)
@@ -95,6 +97,8 @@ async function readProbe(rs: ReadableStream<Uint8Array>) {
 // ───────── 下行 ─────────
 let queue: Promise<void> = Promise.resolve()
 const early: Uint8Array[] = []   // Opened（ctl）可能晚于第一批 tx 到达：先攒着
+const localScrolling = () => !!S.sc && !S.follow && performance.now() - S.lastUser < 1000
+const ring = (a: number[], v: number) => { a.push(v); if (a.length > 240) a.shift() }
 function onTx(body: Uint8Array) { if (!S.w) { early.push(body); return } queue = queue.then(() => applyTx(body)) }
 
 function onDown(body: Uint8Array) {
@@ -131,6 +135,7 @@ function drainEarly() { while (early.length) { const b = early.shift()!; queue =
 let dirty: [number, number, number, number] | null = null
 const flashes: any[] = []
 async function applyTx(body: Uint8Array) {
+  const ta = performance.now()
   const n = withBytes(body, (p, l) => wasm.rd_down_apply(p, l))
   if (n < 0) { S.applyErr = outText(0); send({ Resync: { page: 1 } }); return }
   const m = JSON.parse(outText(n)); const t = m.Tx
@@ -150,6 +155,7 @@ async function applyTx(body: Uint8Array) {
     } catch (e) { S.imgFail++; console.warn('图片解码失败', e) }
   }
   send({ Ack: { seq: t.seq } })
+  ring(S.applyMs, performance.now() - ta); if (localScrolling()) S.txLocal++
   refreshScroll(); scheduleRender()
 }
 function addDirty(x: number, y: number, w: number, h: number) {
@@ -162,7 +168,9 @@ function render() {
   rafPending = false
   if (!S.w) return
   // 画布 + 视口处的滚动行 + Overlay 合成一帧（没有 Scroll 区域时视口无意义）
+  const tc = performance.now()
   S.missing = wasm.rd_compose(S.sc ? Math.round(S.vy) : 0); ctx.putImageData(img(), 0, 0); dirty = null
+  ring(S.composeMs, performance.now() - tc)
   drawOverlay()
 }
 function canvasHash(): string {   // 测试用：整个画布的快速摘要
@@ -264,7 +272,7 @@ function thumbTo(py: number) {   // 指针 y（设备像素）→ 视口：在�
 }
 
 // ───────── r 遮罩 + 自绘滚动条 ─────────
-const KC: any = { Fill: '#4cf', 'Lit.Palette': '#4f8', 'Lit.Residual': '#fd4', 'Lit.Raw': '#f84', Image: '#f4c', Copy: '#fa4', Overlay: '#8f4' }
+const KC: any = { Fill: '#4cf', 'Lit.Palette': '#4f8', 'Lit.Residual': '#fd4', 'Lit.Raw': '#f84', Image: '#f4c', Copy: '#fa4', Overlay: '#8f4', Rewrite: '#f22' }
 function toScreenY(r: any) { return r.r === 1 && S.sc ? r.y - Math.round(S.vy) + S.sc.rect[1] : r.y }
 function drawOverlay() {
   octx.clearRect(0, 0, S.w, S.h)
@@ -293,7 +301,7 @@ function drawLayers() {   // 图 / 文 / 视三类区：按每个像素最后一
   for (let i = 0; i < l.length; i++) d[i] = l[i] === 1 ? 0x3c40ff40 : l[i] === 2 ? 0x50ff40ff : 0
   octx.putImageData(im, 0, 0)
 }
-function setMask(m: number) { S.mask = m; scheduleRender(); toast(['遮罩：关', '遮罩：最近刷新的矩形（蓝=Fill 绿=调色板 黄=残差 紫=图片 橙=搬移）', '遮罩：图/文分层（绿=无损 紫=有损图片）'][m]) }
+function setMask(m: number) { S.mask = m; scheduleRender(); toast(['遮罩：关', '遮罩：最近刷新的矩形（蓝=Fill 绿=调色板 黄=残差 紫=图片 橙=搬移 红=改写画布里已有的行）', '遮罩：图/文分层（绿=无损 紫=有损图片）'][m]) }
 
 // ───────── App 选择 ─────────
 function fillApps() {
@@ -406,6 +414,12 @@ function renderPanel() {
     <div class="row"><span>校验失败 / 图片解码失败</span><span>${S.verifyFail} / ${S.imgFail}</span></div>
     ${S.sc ? `<h4>滚动区</h4><div class="row"><span>区域 y / 高</span><span>${S.sc.rect[1]} / ${S.sc.rect[3]}</span></div><div class="row"><span>采集头 / 视口</span><span>${S.sc.head - 1048576} / ${Math.round(S.vy) - 1048576}${S.follow ? '（跟随）' : ''}</span></div><div class="row"><span>已知范围</span><span>${S.sc.ymin - 1048576} … ${S.sc.ymax - 1048576}</span></div><div class="row"><span>到顶 / 到底 / 缺行</span><span>${S.sc.atTop ? '是' : '否'} / ${S.sc.atBot ? '是' : '否'} / ${S.missing}</span></div>` : ''}
     <div class="row"><span>显示缩放</span><span>${((S.scale || 0) * 100).toFixed(0)}%${S.scale && S.scale !== 1 ? '（非 1:1，文字会被重采样）' : ''}</span></div>
+    <h4>观测（goal-fix §4）</h4>
+    <div class="row"><span>O1 命中偏移直方图</span><span>${Object.keys(X).filter(k => k.startsWith('obs.hist.')).map(k => k.slice(9) + ':' + X[k]).join(' ') || '—'}</span></div>
+    <div class="row"><span>O3 区域修正 / 跟随 / Clear / 复核不一致</span><span>${X['obs.regions'] ?? 0} / ${X['obs.follow'] ?? 0} / ${X['obs.clear'] ?? 0} / ${X['obs.recheck_bad'] ?? 0}</span></div>
+    <div class="row"><span>O4 合成 p50/p95/max</span><span>${pct(S.composeMs, .5).toFixed(1)} / ${pct(S.composeMs, .95).toFixed(1)} / ${Math.max(0, ...S.composeMs).toFixed(1)} ms</span></div>
+    <div class="row"><span>O4 Tx 应用 p50/p95</span><span>${pct(S.applyMs, .5).toFixed(1)} / ${pct(S.applyMs, .95).toFixed(1)} ms</span></div>
+    <div class="row"><span>O4 本地滚动期间收到</span><span>${fmtB(S.rxLocal)} / ${S.txLocal} 个 Tx</span></div>
     <div><button id="pr">网络探针 P5</button> <span>${S.probe}</span></div>
     <h4>参数</h4>${ctl}<h4>操作</h4><button id="ex">导出长截屏 PNG</button> <button id="rc">断开重连</button>`
   p.querySelectorAll('input[type=range]').forEach((el: any) => el.onchange = () => { send({ Tune: { scope: 'Global', key: el.dataset.k, val: +el.value } }) })

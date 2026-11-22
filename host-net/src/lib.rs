@@ -156,7 +156,7 @@ pub extern "system" fn Java_hj_Native_stats(env: JNIEnv, _c: JClass) -> jstring 
         "enc_ms_last": st.enc_ms_last, "enc_ms_total": st.enc_ms_total, "inflight": c.inflight(),
         "connected": c.conn.lock().unwrap().is_some(),
         "wheel_f": *c.wheel_f.lock().unwrap(), "req": req, "view": *c.view.lock().unwrap(),
-        "scroll": c.enc.lock().unwrap().as_ref().and_then(|e| e.scroll_head().map(|(h, r)| serde_json::json!({"head": h, "rect": [r.x, r.y, r.w, r.h], "edges": e.scroll_edges(), "n_shift": e.n_shift, "n_reset": e.n_reset, "n_unexplained": e.n_unexplained, "rows_new": e.n_rows_new, "rows_changed": e.n_rows_changed, "n_pin": e.n_pin, "last_unexplained": e.last_unexplained, "log": e.dbg_log.iter().collect::<Vec<_>>()}))),
+        "scroll": c.enc.lock().unwrap().as_ref().and_then(|e| e.scroll_head().map(|(h, r)| serde_json::json!({"head": h, "rect": [r.x, r.y, r.w, r.h], "edges": e.scroll_edges(), "n_shift": e.n_shift, "n_reset": e.n_reset, "n_unexplained": e.n_unexplained, "rows_new": e.n_rows_new, "rows_changed": e.n_rows_changed, "n_pin": e.n_pin, "last_unexplained": e.last_unexplained, "obs": e.obs_pairs().into_iter().collect::<std::collections::BTreeMap<_, _>>(), "follow_why": e.obs.follow_why, "last_regions": e.obs.last_regions, "log": e.dbg_log.iter().collect::<Vec<_>>()}))),
     });
     js(&env, &j.to_string())
 }

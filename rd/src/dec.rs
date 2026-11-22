@@ -115,6 +115,9 @@ impl Canvas {
         Ok(())
     }
 
+    /// O2：这次写入是不是在改写 Scroll 画布里已有内容的行（r 遮罩用红色标出：是重发还是新内容一眼可见）
+    fn rewrites(&self, d: &Dst) -> bool { d.region == 1 && self.scroll.as_ref().map_or(false, |s| (d.y..d.y + d.h).any(|y| s.has_row(y as i32))) }
+
     fn blit(&mut self, d: &Dst, rgba: &[u8], layer: u8) {
         if d.region == 1 { let cw = self.w; self.scroll.as_mut().unwrap().blit(cw, d, rgba, layer); return }
         let (x, y, w, h) = (d.x as usize, d.y as usize, d.w as usize, d.h as usize);
@@ -143,7 +146,8 @@ impl Canvas {
             Op::Fill { dst, color } => {
                 self.check(dst)?;
                 let full: Vec<u8> = (0..dst.w * dst.h).flat_map(|_| [color[0], color[1], color[2], 255]).collect();
-                self.blit(dst, &full, LAYER_BG); ap.rects.push((*dst, "Fill", LAYER_BG));
+                let k = if self.rewrites(dst) { "Rewrite" } else { "Fill" };
+                self.blit(dst, &full, LAYER_BG); ap.rects.push((*dst, k, LAYER_BG));
             }
             Op::Lit { dst, enc, dict, data } => {
                 self.check(dst)?;
@@ -151,7 +155,8 @@ impl Canvas {
                 let raw = lit::zstd_decode(data)?;
                 let (w, h) = (dst.w as usize, dst.h as usize);
                 let rgba = match enc { LitEnc::Palette => lit::palette_decode(&raw, w, h)?, LitEnc::Residual => lit::residual_decode(&raw, w, h)?, LitEnc::Raw => lit::raw_decode(&raw, w, h)? };
-                self.blit(dst, &rgba, LAYER_BG); ap.rects.push((*dst, op.kind(), LAYER_BG));
+                let k = if self.rewrites(dst) { "Rewrite" } else { op.kind() };
+                self.blit(dst, &rgba, LAYER_BG); ap.rects.push((*dst, k, LAYER_BG));
             }
             Op::Image { dst, data, .. } => {
                 self.check(dst)?;

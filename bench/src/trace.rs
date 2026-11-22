@@ -26,6 +26,9 @@ pub struct Event {
     pub name: String,
     /// a11y_tree 的文件（相对录制目录）
     pub file: String,
+    /// inject 的种类与参数（wheel：`x=.. y=.. v=.. h=..`）
+    pub kind: String,
+    pub d: String,
 }
 
 pub struct Trace {
@@ -54,7 +57,7 @@ impl Trace {
             let v: Value = serde_json::from_str(l).map_err(|x| e(&format!("events.jsonl 第 {} 行", i + 1), &x))?;
             let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
             let act = if v["act"].is_string() { s("act") } else { s("ev") };
-            events.push(Event { t: v["t"].as_u64().unwrap_or(0) as u32, ty: s("type"), act, name: s("name"), file: s("file") });
+            events.push(Event { t: v["t"].as_u64().unwrap_or(0) as u32, ty: s("type"), act, name: s("name"), file: s("file"), kind: s("kind"), d: s("d") });
         }
         let idx = std::fs::read(dir.join("frames.idx")).map_err(|x| e("读 frames.idx", &x))?;
         let bin = std::fs::read(dir.join("frames.bin")).map_err(|x| e("读 frames.bin", &x))?;
@@ -193,7 +196,7 @@ fn render(page: u64, scroll: usize, w: usize, h: usize, buf: &mut [u8]) {
 pub fn synth(name: &str, w: usize, h: usize) -> Trace {
     let mut events = Vec::new();
     let mut recs: Vec<Rec> = Vec::new();
-    let ev = |t: u32, ty: &str, act: &str, name: &str| Event { t, ty: ty.into(), act: act.into(), name: name.into(), file: String::new() };
+    let ev = |t: u32, ty: &str, act: &str, name: &str| Event { t, ty: ty.into(), act: act.into(), name: name.into(), file: String::new(), kind: String::new(), d: String::new() };
     let mut cur = vec![255u8; w * h * 4];
     let mut prev: Option<Vec<u8>> = None;
     let mut seq = 0u32;

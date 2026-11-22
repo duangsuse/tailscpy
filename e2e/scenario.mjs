@@ -72,8 +72,9 @@ async function runOnce(sc, pkg) {
       await h.ok({ cmd: 'mark', name: a }); marks[a] = await shotOf(h)
     } else if (op === 'tap') {
       ctx.c ??= await mainScrollable(h)
-      const p = a.first ? await resolveFirst(ctx.c) : null
+      const p = a.first ? await resolveFirst(ctx.c) : await resolveBy(a)
       if (!p) { log.push('tap: 找不到目标'); return { log, marks, skip: '没有可点节点' } }
+      if (!a.first) ctx.c = null   // 点进别的页（如底栏切 tab）：主滚动容器要重新找
       await h.ok({ cmd: 'mark', name: `step:tap ${p.desc}` })
       await h.ok({ cmd: 'tap', x: p.x, y: p.y, settle: S, stack: true })
     } else if (op === 'scrollBy') {

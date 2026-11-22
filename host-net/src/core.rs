@@ -240,6 +240,7 @@ impl Core {
 
     pub fn stats_down(&self) -> Down {
         let s = self.stats.lock().unwrap();
+        let obs = self.enc.lock().unwrap().as_ref().map(|e| e.obs_pairs()).unwrap_or_default();
         let conn_rtt = self.conn.lock().unwrap().as_ref().map(|c| c.conn.as_ref().map_or(0.0, |x| x.rtt().as_secs_f64() * 1000.0)).unwrap_or(0.0);
         Down::Stats(Stats {
             layers: vec![("bg".into(), s.layers[0]), ("lit".into(), s.layers[1]), ("fg".into(), s.layers[2])],
@@ -248,7 +249,7 @@ impl Core {
                 ("t_ms".into(), self.t0.elapsed().as_secs_f64() * 1000.0), ("tx_bytes".into(), s.tx_bytes as f64), ("frames".into(), s.frames as f64),
                 ("rows".into(), s.rows_sent as f64), ("enc_ms".into(), s.enc_ms_last), ("enc_ms_total".into(), s.enc_ms_total),
                 ("inflight".into(), self.inflight() as f64), ("rtt_ms".into(), conn_rtt),
-            ],
+            ].into_iter().chain(obs).collect(),
         })
     }
 }
