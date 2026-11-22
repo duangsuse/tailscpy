@@ -158,7 +158,8 @@ class Session(private val dbg: Debug, private val pf: Platform, private val a11y
         if (!r.optBoolean("ok")) { fault("AppGone", r.optString("err")); return }
         sessPkg = pkg; geomW = r.getInt("w"); geomH = r.getInt("h"); geomDpi = r.getInt("dpi")
         offStrikes = 0; goneStrikes = 0; blankStrikes = 0; lastEditable = false; lastHints = ""
-        val fl: (FrameMeta) -> Unit = { m -> if (m.changedRows > 0) Native.frame(pf.curLocked()) }
+        // 采集走 Rust 时帧已经在编码器那份缓冲里（Native.ingest 顺带通知编码线程），这里什么都不用做
+        val fl: (FrameMeta) -> Unit = { m -> if (m.changedRows > 0 && !pf.nativeIngest) Native.frame(pf.curLocked()) }
         frameL = fl; pf.onFrame(fl)
         val al: (JSONObject) -> Unit = { ev -> val k = ev.optString("kind"); if (k.contains("WINDOW") || k.contains("VIEW_FOCUSED") || k.contains("SCROLLED") || k.contains("TEXT_SELECTION")) hintAt = System.currentTimeMillis() + 120 }
         a11yL = al; a11y.events.add(al)

@@ -24,7 +24,7 @@ function upBytes(msg: any): Uint8Array {
 }
 
 // ───────── 状态 ─────────
-const S: any = {
+const S: any = (window as any).__hj = {
   w: 0, h: 0, connected: false, editable: false, apps: [] as any[], params: [] as any[], pkg: '', stats: null as any,
   rxBytes: 0, rxWin: [] as [number, number][], txMsgs: 0, verifyFail: 0, applyErr: '', lastSeq: 0, rtt: [] as number[], probe: '', mask: 0, replaced: false,
 }
@@ -69,19 +69,25 @@ function failed(m: string) {
 function cacheId() { let c = ''; try { c = localStorage.getItem('hj_cache_id') || '' } catch {} if (!c) { c = crypto.randomUUID(); try { localStorage.setItem('hj_cache_id', c) } catch {} } return c }
 
 async function readStream(rs: ReadableStream<Uint8Array>, on: (body: Uint8Array) => void) {
-  const r = rs.getReader(); let buf = new Uint8Array(0)
+  // 分块队列 + 只在凑够一条消息时拼一次（原先每到一块就把整个缓冲重新拼接，大 Tx 是平方级拷贝）
+  const r = rs.getReader(); const chunks: Uint8Array[] = []; let have = 0; let need = -1
+  const take = (n: number): Uint8Array => {
+    const out = new Uint8Array(n); let o = 0
+    while (o < n) { const c = chunks[0]; const k = Math.min(c.length, n - o); out.set(c.subarray(0, k), o); o += k; if (k === c.length) chunks.shift(); else chunks[0] = c.subarray(k) }
+    have -= n; return out
+  }
   try {
     while (true) {
       const { value, done } = await r.read(); if (done) break
       S.rxBytes += value.length; S.rxWin.push([performance.now(), value.length])
-      const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb
-      while (buf.length >= 4) {
-        const n = new DataView(buf.buffer, buf.byteOffset).getUint32(0, true)
-        if (buf.length < 4 + n) break
-        on(buf.slice(4, 4 + n)); buf = buf.slice(4 + n)
+      chunks.push(value); have += value.length
+      while (true) {
+        if (need < 0) { if (have < 4) break; const h = take(4); need = new DataView(h.buffer).getUint32(0, true) }
+        if (have < need) break
+        const body = take(need); need = -1; on(body)
       }
     }
-  } catch {}
+  } catch (e) { console.warn('读流出错', e) }
 }
 let probeStart = 0
 async function readProbe(rs: ReadableStream<Uint8Array>) {
@@ -129,8 +135,9 @@ function drainEarly() { while (early.length) { const b = early.shift()!; queue =
 let dirty: [number, number, number, number] | null = null
 const flashes: any[] = []
 async function applyTx(body: Uint8Array) {
+  const t0 = performance.now()
   const n = withBytes(body, (p, l) => wasm.rd_down_apply(p, l))
-  if (n < 0) { S.applyErr = outText(0); send({ Resync: { page: 1 } }); return }
+  if (n < 0) { S.applyErr = outText(0); S.resyncs = (S.resyncs || 0) + 1; console.warn('Tx 应用失败，Resync：', S.applyErr); send({ Resync: { page: 1 } }); return }
   const m = JSON.parse(outText(n)); const t = m.Tx
   if (!t) { return }   // Page 等
   S.txMsgs++; S.lastSeq = t.seq
@@ -148,6 +155,7 @@ async function applyTx(body: Uint8Array) {
     } catch (e) { console.warn('图片解码失败', e) }
   }
   send({ Ack: { seq: t.seq } })
+  S.applyMs = (S.applyMs || 0) * 0.9 + (performance.now() - t0) * 0.1; S.applied = (S.applied || 0) + 1
   scheduleRender()
 }
 function addDirty(x: number, y: number, w: number, h: number) {
@@ -156,7 +164,7 @@ function addDirty(x: number, y: number, w: number, h: number) {
 let rafPending = false
 function scheduleRender() { if (!rafPending) { rafPending = true; requestAnimationFrame(render) } }
 function render() {
-  rafPending = false
+  rafPending = false; S.renders = (S.renders || 0) + 1
   if (dirty && S.w) {
     const [x0, y0, x1, y1] = dirty; dirty = null
     const img = new ImageData(new Uint8ClampedArray(wasm.memory.buffer, wasm.rd_canvas_ptr(), S.w * S.h * 4), S.w, S.h)

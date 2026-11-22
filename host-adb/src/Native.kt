@@ -26,5 +26,10 @@ object Native {
     /** 虚拟 A（实跑模式）：进程内的 A，收线上那串 Down 并用 rd 解码 */
     @JvmStatic external fun vaAttach(on: Boolean)
     @JvmStatic external fun vaState(rows: Boolean): String
-    fun load(path: String) { System.load(path) }
+    /** 采集：直接读 ImageReader 的直接缓冲，只拷 / 只 hash 变化行；行 hash 写进 hashes（h 个 u64 LE）。返回变化行数，-1 = 不可用 */
+    @JvmStatic external fun ingest(buf: java.nio.ByteBuffer, rowStride: Int, w: Int, h: Int, hashes: java.nio.ByteBuffer): Int
+    /** 当前采集帧拷进 dst（w*h*4） */
+    @JvmStatic external fun pull(dst: ByteArray): Boolean
+    @Volatile var loaded = false
+    fun load(path: String) { System.load(path); loaded = true }
 }

@@ -8,7 +8,7 @@ pub mod net;
 pub mod va;
 
 use crate::core::Core;
-use jni::objects::{JByteArray, JClass, JString, ReleaseMode};
+use jni::objects::{JByteArray, JByteBuffer, JClass, JString, ReleaseMode};
 use jni::sys::{jboolean, jdouble, jint, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use rd::wire::*;
@@ -83,14 +83,60 @@ pub extern "system" fn Java_hj_Native_end(_env: JNIEnv, _c: JClass) { if let Som
 pub extern "system" fn Java_hj_Native_frame(mut env: JNIEnv, _c: JClass, buf: JByteArray) {
     let Some(c) = core() else { return };
     let Ok(arr) = (unsafe { env.get_array_elements_critical(&buf, ReleaseMode::NoCopyBack) }) else { return };
+    let dims = c.enc.lock().unwrap().as_ref().map(|e| (e.w, e.h));   // 先取、先放 enc 锁：编码线程是 enc → frame 的顺序
     {
         let mut f = c.frame.lock().unwrap();
-        if f.buf.len() != arr.len() { return }   // 尺寸对不上（会话切换中）：丢
+        if f.buf.len() != arr.len() {   // 回退路径：按编码器尺寸建缓冲；对不上（会话切换中）就丢
+            match dims { Some((w, h)) if w * h * 4 == arr.len() => { f.buf = vec![0; arr.len()]; f.w = w; f.h = h } _ => return }
+        }
         let src = unsafe { std::slice::from_raw_parts(arr.as_ptr() as *const u8, arr.len()) };
         f.buf.copy_from_slice(src);
     }
     drop(arr);
     c.notify_frame();
+}
+
+/// 采集入口（替代 Kotlin 侧“拷贝 + 逐行 hash + 再拷进 Rust”）：直接读 ImageReader 的直接缓冲，
+/// 逐行与上一帧比较，只拷贝、只重算变化的行；行 hash 写进 Kotlin 给的直接缓冲（h 个 u64 LE）。
+/// 返回变化行数；-1 = 不可用（Kotlin 回退到旧路径）。有会话时帧就是编码器读的那份（core.frame），否则用独立缓冲。
+static CAP: std::sync::Mutex<core::Frame> = std::sync::Mutex::new(core::Frame { buf: Vec::new(), w: 0, h: 0 });
+fn cap_frame<'a>() -> std::sync::MutexGuard<'a, core::Frame> { match core() { Some(c) => c.frame.lock().unwrap(), None => CAP.lock().unwrap() } }
+
+#[no_mangle]
+pub extern "system" fn Java_hj_Native_ingest(env: JNIEnv, _c: JClass, buf: JByteBuffer, stride: jint, w: jint, h: jint, hashes: JByteBuffer) -> jint {
+    let (w, h, stride) = (w as usize, h as usize, stride as usize);
+    let (Ok(src), Ok(hp)) = (env.get_direct_buffer_address(&buf), env.get_direct_buffer_address(&hashes)) else { return -1 };
+    let (Ok(sn), Ok(hn)) = (env.get_direct_buffer_capacity(&buf), env.get_direct_buffer_capacity(&hashes)) else { return -1 };
+    let rb = w * 4;
+    if hn < h * 8 || sn < stride * (h - 1) + rb { return -1 }
+    let src = unsafe { std::slice::from_raw_parts(src as *const u8, sn) };
+    let hs = unsafe { std::slice::from_raw_parts_mut(hp as *mut u8, hn) };
+    let mask = rd::hash::Mask::full(w as u32);
+    let mut changed = 0;
+    {
+        let mut f = cap_frame();
+        if f.w != w || f.h != h || f.buf.len() != rb * h { f.buf = vec![0; rb * h]; f.w = w; f.h = h; changed = h as i32; for y in 0..h { f.buf[y * rb..(y + 1) * rb].copy_from_slice(&src[y * stride..y * stride + rb]) } }
+        else {
+            for y in 0..h {
+                let s = &src[y * stride..y * stride + rb];
+                if s != &f.buf[y * rb..(y + 1) * rb] { f.buf[y * rb..(y + 1) * rb].copy_from_slice(s); changed += 1; let v = rd::hash::row_hash_masked(s, &mask); hs[y * 8..y * 8 + 8].copy_from_slice(&v.to_le_bytes()) }
+            }
+        }
+        if changed == h as i32 { for y in 0..h { let v = rd::hash::row_hash_masked(&f.buf[y * rb..(y + 1) * rb], &mask); hs[y * 8..y * 8 + 8].copy_from_slice(&v.to_le_bytes()) } }
+    }
+    if changed > 0 { if let Some(c) = core() { c.notify_frame() } }
+    changed
+}
+
+/// 把当前采集帧拷进 Kotlin 数组（调试口取图、录制器用；按需，不在每帧的热路径上）
+#[no_mangle]
+pub extern "system" fn Java_hj_Native_pull(env: JNIEnv, _c: JClass, dst: JByteArray) -> jboolean {
+    let f = cap_frame();
+    let Ok(n) = env.get_array_length(&dst) else { return JNI_FALSE };
+    if n as usize != f.buf.len() || f.buf.is_empty() { return JNI_FALSE }
+    let src = unsafe { std::slice::from_raw_parts(f.buf.as_ptr() as *const i8, f.buf.len()) };
+    if env.set_byte_array_region(&dst, 0, src).is_err() { return JNI_FALSE }
+    JNI_TRUE
 }
 
 /// A11y 图片矩形提案：`[[x,y,w,h],…]`

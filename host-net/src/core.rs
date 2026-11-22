@@ -31,7 +31,7 @@ pub struct StatsAcc {
 }
 
 #[derive(Default)]
-struct Work { dirty: bool, kick: bool, last: Option<Instant>, first: Option<Instant> }
+struct Work { dirty: bool, kick: bool, last: Option<Instant>, first: Option<Instant>, kick_at: Option<Instant> }
 
 pub struct Frame { pub buf: Vec<u8>, pub w: usize, pub h: usize }
 
@@ -83,6 +83,10 @@ impl Core {
         drop(w); self.cv.notify_all()
     }
     pub fn kick(&self) { self.work.lock().unwrap().kick = true; self.cv.notify_all() }
+    /// 过一会儿再编一次（压后的照片条带等 A11y 提案）。不睡编码线程：到点由等活循环自己醒
+    fn kick_later(&self, ms: u64) { let mut w = self.work.lock().unwrap(); let t = Instant::now() + Duration::from_millis(ms); if w.kick_at.map_or(true, |k| t < k) { w.kick_at = Some(t) } }
+    /// 未确认的 Tx 条数（帧数背压，mm1 的 MAX_UNSHOWN 思路）
+    fn inflight_tx(&self) -> usize { self.pending.lock().unwrap().len() }
     pub fn wake(&self) { self.cv.notify_all() }
 
     pub fn inflight(&self) -> u64 { self.sent.load(Ordering::Relaxed).saturating_sub(self.acked.load(Ordering::Relaxed)) }
@@ -102,8 +106,9 @@ impl Core {
     /// 在 tx 流上发一条（带 seq）；返回是否进了队列。`seq_of` 由调用方在构造消息时用 `next_seq` 取。
     pub fn next_seq(&self) -> u64 { self.tx_seq.fetch_add(1, Ordering::Relaxed) + 1 }
 
-    pub fn send_tx(&self, seq: u64, d: &Down) -> bool {
-        let bytes = frame(d); let n = bytes.len() as u64;
+    pub fn send_tx(&self, seq: u64, d: &Down) -> bool { self.send_tx_bytes(seq, frame(d)) }
+    pub fn send_tx_bytes(&self, seq: u64, bytes: Vec<u8>) -> bool {
+        let n = bytes.len() as u64;
         let Some(tx) = self.conn.lock().unwrap().as_ref().map(|c| c.tx.clone()) else { return false };
         let cum = self.sent.fetch_add(n, Ordering::Relaxed) + n;
         self.pending.lock().unwrap().push_back((seq, cum));
@@ -116,10 +121,8 @@ impl Core {
             let mut e = self.enc.lock().unwrap();
             match e.as_mut() { Some(en) if en.w == w && en.h == h => en.reset_a(), _ => *e = Some(Encoder::new(w, h)) }
         }
-        {
-            let mut f = self.frame.lock().unwrap();
-            if f.w != w || f.h != h { f.buf = vec![0; w * h * 4]; f.w = w; f.h = h }
-        }
+        // 帧缓冲的尺寸由采集（Native.ingest / Native.frame）自己维护：这里清零会让静止画面在下一次变化前一直是黑的
+        { let f = self.frame.lock().unwrap(); let _ = (f.w, f.h); }
         *self.stats.lock().unwrap() = StatsAcc::default();
         self.rev.store(0, Ordering::Relaxed);
         let seq = self.next_seq();
@@ -154,39 +157,34 @@ impl Core {
 }
 
 /// 编码线程。永不返回。
+///
+/// 节奏（照 mm1 的 `Capture::take`）：来新帧就编，只是两次编码之间至少隔 `min_frame_ms`（帧率上限），
+/// 期间到的中间帧自然被最新帧覆盖（规则 2：编码基准是 A 已有的内容，不是上一帧）。
+/// 背压按帧数：未确认的 Tx 超过 `inflight_tx` 条就不编；`inflight_kb` 只作字节兜底。
+/// 原先的“安静 40 ms 再编、最多拖 200 ms”在连续滚动 / 动画时每 200 ms 才编一次（≈5 fps），已删除。
 pub fn encoder_loop(core: Arc<Core>) {
+    let mut last_enc: Option<Instant> = None;
     loop {
-        // 1. 等活：有新帧或有人催（会话开始 / 参数变了），并且有连接、有会话
+        // 1. 等活：有新帧 / 有人催 / 定时催到点，并且有连接、有会话、背压允许、离上次编码够久
         {
             let mut w = core.work.lock().unwrap();
             loop {
-                let ready = (w.dirty || w.kick) && core.conn.lock().unwrap().is_some() && core.enc.lock().unwrap().is_some();
-                if ready { break }
-                w = core.cv.wait_timeout(w, Duration::from_millis(200)).unwrap().0;
+                let (min_ms, cap_tx, cap_b) = { let p = core.params.lock().unwrap(); (p.get("min_frame_ms"), p.get("inflight_tx") as usize, (p.get("inflight_kb") * 1024.0) as u64) };
+                if w.kick_at.is_some_and(|k| Instant::now() >= k) { w.kick = true; w.kick_at = None }
+                let has = (w.dirty || w.kick) && core.conn.lock().unwrap().is_some() && core.enc.lock().unwrap().is_some();
+                let flow_ok = core.inflight_tx() < cap_tx.max(1) && core.inflight() <= cap_b;
+                let gap = last_enc.map_or(Duration::ZERO, |t| Duration::from_secs_f64(min_ms / 1000.0).saturating_sub(t.elapsed()));
+                if has && flow_ok && gap.is_zero() { break }
+                // 只在需要时醒：帧率上限的剩余时间、定时催、或被通知（新帧 / Ack / 参数）
+                let mut to = Duration::from_millis(200);
+                if has && flow_ok { to = to.min(gap) }
+                if let Some(k) = w.kick_at { to = to.min(k.saturating_duration_since(Instant::now())) }
+                w = core.cv.wait_timeout(w, to.max(Duration::from_millis(1))).unwrap().0;
             }
+            w.dirty = false; w.kick = false; w.first = None;
         }
-        // 1b. 合并：画面还在连续变化时多等一会儿（安静 coalesce_ms 才编，最多拖 coalesce_max_ms）。
-        //     启动动画 / 加载中的中间状态不必一帧一发；“稳定”用帧到达的间隔判断
-        {
-            let (q, mx) = { let p = core.params.lock().unwrap(); (p.get("coalesce_ms"), p.get("coalesce_max_ms")) };
-            loop {
-                let (last, first, kick) = { let w = core.work.lock().unwrap(); (w.last, w.first, w.kick) };
-                if kick { break }
-                let (Some(l), Some(f)) = (last, first) else { break };
-                let (quiet, age) = (l.elapsed().as_secs_f64() * 1000.0, f.elapsed().as_secs_f64() * 1000.0);
-                if quiet >= q || age >= mx { break }
-                std::thread::sleep(Duration::from_millis(((q - quiet).min(mx - age)).max(1.0) as u64));
-            }
-        }
-        // 2. 背压：在途未确认字节超过上限就不编，等 Ack（恢复后取最新一帧，中间帧自然被丢）
-        let cap = (core.params.lock().unwrap().get("inflight_kb") * 1024.0) as u64;
-        if core.inflight() > cap {
-            let w = core.work.lock().unwrap();
-            let _ = core.cv.wait_timeout(w, Duration::from_millis(10)).unwrap();
-            continue;
-        }
-        { let mut w = core.work.lock().unwrap(); w.dirty = false; w.kick = false; w.first = None; }
-        // 3. 编
+        last_enc = Some(Instant::now());
+        // 2. 编
         let p = core.params.lock().unwrap().clone();
         let t = Instant::now();
         let (ops, rows, defer) = {
@@ -195,26 +193,34 @@ pub fn encoder_loop(core: Arc<Core>) {
             { let f = core.frame.lock().unwrap(); if f.w == enc.w && f.h == enc.h { enc.push_frame(&f.buf, f.w * 4); } }
             let o = enc.encode(&p, core.t0.elapsed().as_millis() as u64); (o.ops, o.rows, o.defer)
         };
-        let more = defer; core.deferring.store(more, Ordering::Relaxed);
-        if ops.is_empty() { if more { std::thread::sleep(Duration::from_millis(50)); core.kick() } continue }
+        core.deferring.store(defer, Ordering::Relaxed);
+        if defer { core.kick_later(50) }   // 有压后的条带：50 ms 后再编（等 A11y 提案），不睡线程
+        if ops.is_empty() { continue }
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        // 4. 统计（逐 Op 的线上字节）
+        // 3. 统计：按 Op 的线上字节（postcard 每个 Op 编一次；整条 Tx 只在发送时编一次）
         let mut layers = [0u64; 3]; let mut kinds: Vec<(&'static str, u64)> = vec![];
         for op in &ops {
-            let n = to_postcard(op).len() as u64;
+            let n = op_wire_len(op);
             let li = match op.layer() { "bg" => 0, "lit" => 1, _ => 2 };
             layers[li] += n;
             match kinds.iter_mut().find(|k| k.0 == op.kind()) { Some(k) => k.1 += n, None => kinds.push((op.kind(), n)) }
         }
         let seq = core.next_seq(); let rev = core.rev.fetch_add(1, Ordering::Relaxed) as u32 + 1;
-        let msg = Down::Tx { seq, page: PAGE, rev, ops };
-        let n = frame(&msg).len() as u64;
-        if core.send_tx(seq, &msg) {
+        let bytes = frame(&Down::Tx { seq, page: PAGE, rev, ops });
+        let n = bytes.len() as u64;
+        if core.send_tx_bytes(seq, bytes) {
             let mut s = core.stats.lock().unwrap();
             for i in 0..3 { s.layers[i] += layers[i] }
             for (k, b) in kinds { match s.by_kind.iter_mut().find(|x| x.0 == k) { Some(x) => x.1 += b, None => s.by_kind.push((k.to_string(), b)) } }
             s.frames += 1; s.rows_sent += rows as u64; s.enc_ms_last = ms; s.enc_ms_total += ms; s.tx_bytes += n; s.tx_msgs += 1;
         }
-        if more { std::thread::sleep(Duration::from_millis(50)); core.kick() }   // 有压后的条带：过一会儿再编（等 A11y 提案）
+    }
+}
+
+/// 一个 Op 的线上字节数（不分配整份 postcard：大块数据只算长度）
+fn op_wire_len(op: &Op) -> u64 {
+    match op {
+        Op::Lit { data, .. } | Op::Image { data, .. } | Op::SpriteDef { data, .. } => data.len() as u64 + 24,
+        _ => to_postcard(op).len() as u64,
     }
 }

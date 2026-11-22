@@ -66,7 +66,11 @@ class Platform {
     }
     fun removeFrameListener(f: (FrameMeta) -> Unit) { synchronized(lock) { listeners.remove(f) } }
     /** 帧回调拿 cur 用：在 lock 内读，不要持有引用出去。 */
-    fun curLocked(): ByteArray = cur
+    fun curLocked(): ByteArray { if (curStale) { if (cur.size == w * h * 4) Native.pull(cur); curStale = false }; return cur }
+    /** 采集走 Rust（Native.ingest）：帧在 Rust 那边，`cur` 只在要用时拉 */
+    @Volatile var nativeIngest = false; private set
+    @Volatile private var curStale = false
+    private var nh: ByteBuffer? = null
     fun hashLocked(): LongArray = curHash
 
     fun context(): Context = ctx
@@ -156,8 +160,37 @@ class Platform {
     }
 
     // ───────── 采集 ─────────
+    /** 采集耗时观测：ingest（拷贝 + 行 hash + 帧监听，含推给 Rust）的指数平均与最大值，单位 ms */
+    @Volatile var ingestAvgMs = 0.0; private set
+    private var nativeOk = true
+    @Volatile var ingestMaxMs = 0.0
     private fun ingest(buf: ByteBuffer, rowStride: Int, tMs: Long) {
         val rowBytes = w * 4
+        val t0 = System.nanoTime()
+        try { ingest0(buf, rowStride, tMs, rowBytes) } finally {
+            val ms = (System.nanoTime() - t0) / 1e6; ingestAvgMs = ingestAvgMs * 0.9 + ms * 0.1; if (ms > ingestMaxMs) ingestMaxMs = ms
+        }
+    }
+    private fun ingest0(buf: ByteBuffer, rowStride: Int, tMs: Long, rowBytes: Int) {
+        if (Native.loaded && nativeOk) {
+            if (nh?.capacity() != h * 8) nh = ByteBuffer.allocateDirect(h * 8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val ch = try { Native.ingest(buf, rowStride, w, h, nh!!) } catch (e: Throwable) { log("Native.ingest 不可用，回退: $e"); -1 }
+            if (ch >= 0) {
+                nativeIngest = true
+                synchronized(lock) {
+                    if (tmpHash.size != h) tmpHash = LongArray(h)
+                    nh!!.rewind(); nh!!.asLongBuffer().get(tmpHash)
+                    val t = tmpHash; tmpHash = curHash; curHash = t
+                    curStale = true; seq++; lastFrameT = tMs
+                    if (ch > 0) lastChangeT = tMs
+                    val m = FrameMeta(seq, tMs, ch)
+                    for (l in listeners) try { l(m) } catch (e: Throwable) { log("帧监听出错: $e") }
+                    lock.notifyAll()
+                }
+                return
+            }
+            nativeOk = false; nativeIngest = false
+        }
         synchronized(lock) {
             buf.rewind()
             if (rowStride == rowBytes) buf.get(cur, 0, rowBytes * h)
@@ -232,7 +265,7 @@ class Platform {
     /** 当前帧编码为 PNG（无损）或 JPEG（预览，可缩放）。返回 (bytes, seq)。 */
     fun encode(fmt: String, scale: Double, quality: Int): Pair<ByteArray, Long> {
         val copy: ByteArray; val s: Long
-        synchronized(lock) { copy = cur.clone(); s = seq }
+        synchronized(lock) { copy = curLocked().clone(); s = seq }
         var bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.copyPixelsFromBuffer(ByteBuffer.wrap(copy))
         if (scale < 0.999) { val sc = Bitmap.createScaledBitmap(bmp, (w * scale).toInt(), (h * scale).toInt(), true); bmp.recycle(); bmp = sc }
@@ -243,7 +276,7 @@ class Platform {
     }
 
     /** 当前帧原始 RGBA 的拷贝（rd 重放 / 校验用）。 */
-    fun rawCopy(): Pair<ByteArray, Long> = synchronized(lock) { cur.clone() to seq }
+    fun rawCopy(): Pair<ByteArray, Long> = synchronized(lock) { curLocked().clone() to seq }
 
     // ───────── 输入 ─────────
     private class Ptr(var x: Float, var y: Float)

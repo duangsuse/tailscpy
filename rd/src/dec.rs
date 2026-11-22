@@ -79,6 +79,20 @@ impl Canvas {
                 let hs: Vec<u64> = (*y0 as usize..(*y1 as usize).min(self.h)).map(|y| row_hash_masked(self.row(y), &mask)).collect();
                 if fold(&hs) != *want { ap.verify_fail.push((*y0, *y1)) }
             }
+            // 画布内搬移（整屏位移补偿 / 跟随模式的滚动）：源与目标可重叠，按 memmove 语义
+            Op::Copy { src: Src::Canvas { region, x, y, .. }, dst } => {
+                self.check(dst)?;
+                let s = Dst { region: *region, x: *x, y: *y, w: dst.w, h: dst.h }; self.check(&s)?;
+                let (w, sx, sy, dx, dy) = (dst.w as usize, *x as usize, *y as usize, dst.x as usize, dst.y as usize);
+                let rows: Box<dyn Iterator<Item = usize>> = if dy > sy { Box::new((0..dst.h as usize).rev()) } else { Box::new(0..dst.h as usize) };
+                for r in rows {
+                    let so = ((sy + r) * self.w + sx) * 4; let d = ((dy + r) * self.w + dx) * 4;
+                    self.px.copy_within(so..so + w * 4, d);
+                    let (sl, dl) = ((sy + r) * self.w + sx, (dy + r) * self.w + dx);
+                    self.layer.copy_within(sl..sl + w, dl);
+                }
+                ap.rects.push((*dst, "Copy", LAYER_BG));
+            }
             // M1 不产生，也不支持：遇到就报错，让 A 走 Resync
             other => return Err(format!("M1 不支持 {}", other.kind())),
         }

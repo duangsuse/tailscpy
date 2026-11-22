@@ -8,7 +8,7 @@
 //! **不读墙钟、不做 I/O**：时间不进来，同一输入序列产出完全相同的 Op。
 
 use crate::dec::{LAYER_BG, LAYER_LIT};
-use crate::hash::{fold, row_hash_masked, Mask};
+use crate::hash::{fold, row_hash_masked, row_info, Mask};
 use crate::lit::encode as le;
 use crate::lit::FxMap;
 use crate::params::Params;
@@ -21,6 +21,7 @@ pub struct Encoder {
     cur: Vec<u8>,
     shadow: Vec<u8>,
     cur_hash: Vec<u64>,
+    cur_info: Vec<u32>,
     stale: Vec<bool>,
     a_hash: Vec<u64>,
     a_valid: Vec<bool>,
@@ -37,7 +38,7 @@ pub struct Out { pub ops: Vec<Op>, pub rows: u32, pub defer: bool }
 impl Encoder {
     pub fn new(w: usize, h: usize) -> Encoder {
         Encoder {
-            w, h, cur: vec![0; w * h * 4], shadow: vec![0; w * h * 4], cur_hash: vec![0; h], stale: vec![true; h],
+            w, h, cur: vec![0; w * h * 4], shadow: vec![0; w * h * 4], cur_hash: vec![0; h], cur_info: vec![0; h], stale: vec![true; h],
             a_hash: vec![0; h], a_valid: vec![false; h], layer: vec![0; w * h], mask: Mask::full(w as u32), mask_sb: 0, hints: vec![], defer_since: None,
         }
     }
@@ -140,31 +141,115 @@ impl Encoder {
         (r.y..r.y + r.h).all(|y| { let o = y as usize * self.w + r.x as usize; self.layer[o..o + r.w as usize].iter().all(|&l| l == LAYER_BG) })
     }
 
+    /// 条带 [y0,y1) × 列 [xa,xb) 内真正不同的像素 → 若干紧矩形（照 mm1 rects）：
+    /// 逐列 OR 出差异列，按 ≥ gap 的空列切段，每段再收紧上下界。没写过的行整行算不同。
+    fn tight_rects(&self, xa: usize, xb: usize, y0: usize, y1: usize, gap: usize) -> Vec<(usize, usize, usize, usize)> {
+        let rb = self.w * 4;
+        let mut col = vec![false; xb - xa];
+        let mut rowd = vec![false; y1 - y0];
+        for y in y0..y1 {
+            if !self.a_valid[y] { col.fill(true); rowd[y - y0] = true; continue }
+            let (c, s) = (&self.cur[y * rb + xa * 4..y * rb + xb * 4], &self.shadow[y * rb + xa * 4..y * rb + xb * 4]);
+            if c == s { continue }
+            rowd[y - y0] = true;
+            for (i, (a, b)) in c.chunks_exact(4).zip(s.chunks_exact(4)).enumerate() { if a[..3] != b[..3] { col[i] = true } }
+        }
+        let mut segs: Vec<(usize, usize)> = vec![];
+        let mut x = 0;
+        while x < col.len() {
+            if !col[x] { x += 1; continue }
+            let a = x; let mut e = x; while x < col.len() && (col[x] || (x - e) < gap) { if col[x] { e = x } x += 1 }
+            segs.push((xa + a, xa + e + 1));
+        }
+        let mut out = vec![];
+        for (a, b) in segs {
+            let d = |y: usize| !self.a_valid[y] || self.cur[y * rb + a * 4..y * rb + b * 4] != self.shadow[y * rb + a * 4..y * rb + b * 4];
+            let Some(t) = (y0..y1).find(|&y| rowd[y - y0] && d(y)) else { continue };
+            let bt = (y0..y1).rev().find(|&y| rowd[y - y0] && d(y)).unwrap() + 1;
+            out.push((a, t, b, bt));
+        }
+        out
+    }
+
+    /// 找整屏竖直位移：缺行里有信息量的行按行 hash 到 A 已有行里投票，取票最多的 dy，再逐行精确确认。
+    /// 返回 (目标 y0, 源 y0, 行数) 的连续段。
+    fn find_motion(&self, missing: &[bool], p: &Params) -> Option<Vec<(usize, usize, usize)>> {
+        let (w, h, rb) = (self.w, self.h, self.w * 4);
+        let edge = (p.get("motion_edge_px") as usize).min(w / 4);
+        let mut idx: FxMap<u64, u32> = FxMap::default();   // A 已有行的 hash → 行号（重复 hash 的行不参与：纯色 / 重复条目会伪匹配）
+        let mut dup: FxMap<u64, ()> = FxMap::default();
+        for y in 0..h { if self.a_valid[y] { if idx.insert(self.a_hash[y], y as u32).is_some() { dup.insert(self.a_hash[y], ()); } } }
+        let mut votes: FxMap<i32, u32> = FxMap::default(); let mut informative = 0u32;
+        for y in 0..h {
+            if !missing[y] || self.cur_info[y] < 4 { continue }
+            informative += 1;
+            let hh = self.cur_hash[y];
+            if dup.contains_key(&hh) { continue }
+            if let Some(&sy) = idx.get(&hh) { let dy = sy as i32 - y as i32; if dy != 0 { *votes.entry(dy).or_insert(0) += 1 } }
+        }
+        let (&dy, &n) = votes.iter().max_by_key(|(&d, &n)| (n, -d.abs()))?;
+        if n < 4 || (n as f64) < 0.15 * informative as f64 { return None }
+        // 逐行精确确认：目标行 y 的内容 == A 已有的第 y+dy 行（右缘 edge 列不比）
+        let ok = |y: usize| -> bool {
+            let sy = y as i32 + dy; if sy < 0 || sy >= h as i32 || !self.a_valid[sy as usize] || !missing[y] { return false }
+            let sy = sy as usize; self.cur[y * rb..y * rb + (w - edge) * 4] == self.shadow[sy * rb..sy * rb + (w - edge) * 4]
+        };
+        let min_run = (p.get("motion_min_rows") as usize).max(1);
+        let mut out = vec![]; let mut y = 0;
+        while y < h {
+            if !ok(y) { y += 1; continue }
+            let a = y; while y < h && ok(y) { y += 1 }
+            if y - a >= min_run { out.push((a, (a as i32 + dy) as usize, y - a)) }
+        }
+        if out.is_empty() { None } else { Some(out) }
+    }
+
+    /// 把 Copy 记进 A 的状态（影子画布 / 行 hash / 层），与 A 端 `Canvas` 的 Copy 语义一致（源取应用前的内容）
+    fn apply_copies(&mut self, copies: &[(usize, usize, usize)]) {
+        let (w, rb) = (self.w, self.w * 4);
+        // 按 Op 顺序逐个应用（与 A 一致）；每段内部 memmove
+        for &(d0, s0, n) in copies {
+            if d0 > s0 { for r in (0..n).rev() { self.copy_row(s0 + r, d0 + r, rb, w) } } else { for r in 0..n { self.copy_row(s0 + r, d0 + r, rb, w) } }
+        }
+    }
+    fn copy_row(&mut self, s: usize, d: usize, rb: usize, w: usize) {
+        self.shadow.copy_within(s * rb..(s + 1) * rb, d * rb);
+        self.layer.copy_within(s * w..(s + 1) * w, d * w);
+        self.a_hash[d] = self.a_hash[s]; self.a_valid[d] = self.a_valid[s];
+    }
+
     /// 编一帧：返回要发的 Op（没有缺的就是空）。同时把这些 Op 记入 A 的状态。
     pub fn encode(&mut self, p: &Params, now_ms: u64) -> Out {
         self.sync_mask(p.get("sb_w") as u32);
         let (w, h, rb) = (self.w, self.h, self.w * 4);
         let level = p.get("zstd_level") as i32; let strip = (p.get("strip_rows") as usize).max(1);
-        for y in 0..h { if self.stale[y] { self.cur_hash[y] = row_hash_masked(&self.cur[y * rb..(y + 1) * rb], &self.mask); self.stale[y] = false } }
-        let missing: Vec<bool> = (0..h).map(|y| !self.a_valid[y] || self.a_hash[y] != self.cur_hash[y]).collect();
+        for y in 0..h { if self.stale[y] {
+            let r = &self.cur[y * rb..(y + 1) * rb];
+            self.cur_hash[y] = row_hash_masked(r, &self.mask); self.cur_info[y] = row_info(r, &self.mask); self.stale[y] = false } }
+        let mut missing: Vec<bool> = (0..h).map(|y| !self.a_valid[y] || self.a_hash[y] != self.cur_hash[y]).collect();
         let any_missing = missing.iter().any(|&m| m);
 
-        // 连续缺行 → 横带，逐列比对定左右界
+        // 整屏竖直位移补偿（照 mm1 find_motion）：A 已有内容整体平移了 dy → 先发 Copy，剩下的差异再走字面量。
+        // 只接受逐字节精确的行（右缘 motion_edge_px 列除外，那里是滚动条滑块，由后面的差分补）
+        let mut ops: Vec<Op> = vec![];
+        if p.get("motion_copy") > 0.5 && missing.iter().filter(|&&m| m).count() >= p.get("motion_min_rows") as usize {
+            if let Some(copies) = self.find_motion(&missing, p) {
+                for &(dy0, sy0, n) in &copies {
+                    ops.push(Op::Copy { src: Src::Canvas { page: 1, region: 0, x: 0, y: sy0 as u32 }, dst: Dst { region: 0, x: 0, y: dy0 as u32, w: w as u32, h: n as u32 } });
+                }
+                self.apply_copies(&copies);
+                for y in 0..h { missing[y] = !self.a_valid[y] || self.a_hash[y] != self.cur_hash[y] }
+            }
+        }
+
+        // 连续缺行 → 横带（只用于行段与图片切分；列界在条带内逐段求，见 tight_rects）
         let mut bands: Vec<(usize, usize, usize, usize)> = vec![];   // y0, y1, x0, x1
         let mut y = 0;
         while y < h {
             if !missing[y] { y += 1; continue }
             let y0 = y; while y < h && missing[y] { y += 1 }
-            let (mut x0, mut x1) = (w, 0usize);
-            for yy in y0..y {
-                if !self.a_valid[yy] { x0 = 0; x1 = w; break }
-                let (c, s) = (&self.cur[yy * rb..(yy + 1) * rb], &self.shadow[yy * rb..(yy + 1) * rb]);
-                if c == s { continue }
-                let f = c.iter().zip(s).position(|(a, b)| a != b).unwrap() / 4;
-                let l = rb - 1 - c.iter().rev().zip(s.iter().rev()).position(|(a, b)| a != b).unwrap();
-                x0 = x0.min(f); x1 = x1.max(l / 4 + 1);
-            }
-            if x0 < x1 { bands.push((y0, y, x0, x1)) }
+            let any = (y0..y).any(|yy| !self.a_valid[yy] || self.cur[yy * rb..(yy + 1) * rb] != self.shadow[yy * rb..(yy + 1) * rb]);
+            if any { bands.push((y0, y, 0, w)) }
             else { for yy in y0..y { self.a_hash[yy] = self.cur_hash[yy]; self.a_valid[yy] = true } }   // 只有被掩掉的列变了
         }
 
@@ -187,7 +272,7 @@ impl Encoder {
         let defer_ms = p.get("img_defer_ms") as u64;
         let defer_on = p.get("img_lossy") > 0.5 && defer_ms > 0 && now_ms.saturating_sub(*self.defer_since.get_or_insert(now_ms)) < defer_ms;
         let mut deferred = vec![false; h];
-        let mut ops: Vec<Op> = vec![];
+        let gap = p.get("rect_gap_px") as usize;
         for &(y0, y1, x0, x1) in &bands {
             let mut cuts = vec![y0, y1];
             for r in &images { for c in [r.y as usize, (r.y + r.h) as usize] { if c > y0 && c < y1 { cuts.push(c) } } }
@@ -202,7 +287,9 @@ impl Encoder {
                 if xs < x1 { free.push((xs, x1)) }
                 for (a, b) in free { if a >= b { continue }
                     let mut yy = s0; while yy < s1 { let hh = strip.min(s1 - yy);
-                        match self.lit_rect(a, yy, b - a, hh, level, defer_on) { Some(op) => ops.push(op), None => for r in yy..yy + hh { deferred[r] = true } }
+                        for (rx0, ry0, rx1, ry1) in self.tight_rects(a, b, yy, yy + hh, gap) {
+                            match self.lit_rect(rx0, ry0, rx1 - rx0, ry1 - ry0, level, defer_on) { Some(op) => ops.push(op), None => for r in ry0..ry1 { deferred[r] = true } }
+                        }
                         yy += hh }
                 }
             }
@@ -395,5 +482,45 @@ mod tests {
         for y in 10..30 { let o = (y * W + W - 3) * 4; f[o..o + 3].copy_from_slice(&[1, 2, 3]) }   // 右缘窄带内变化
         let o = run(&mut e, &mut c, &p, &f);
         assert!(o.ops.is_empty(), "窄带内的变化不进 hash（M2 起由多帧一致性写入）");
+    }
+
+    /// 一张高“长截屏”里取 [top, top+H) 当作一帧：模拟滚动
+    fn long_page() -> Vec<u8> {
+        let lh = H * 3; let mut f = vec![250u8; W * lh * 4];
+        for y in 0..lh { for x in 0..W {
+            let o = (y * W + x) * 4;
+            if (y / 7) % 3 != 0 && (x * 13 + y * 7 + (y / 21) * 5) % 11 < 4 { f[o..o + 3].copy_from_slice(&[(y % 200) as u8, 40, (x % 90) as u8]) }
+        } }
+        f
+    }
+    fn window(page: &[u8], top: usize) -> Vec<u8> { page[top * W * 4..(top + H) * W * 4].to_vec() }
+
+    #[test] fn scroll_uses_copy_and_sends_only_new_rows() {
+        let p = Params::new(); let page = long_page();
+        let mut enc = Encoder::new(W, H); let mut cv = Canvas::new(W, H);
+        let first = run(&mut enc, &mut cv, &p, &window(&page, 0));
+        let o = run(&mut enc, &mut cv, &p, &window(&page, 37));
+        assert!(o.ops.iter().any(|op| matches!(op, Op::Copy { .. })), "应有 Copy");
+        assert!(rows_equal(&cv.px, &window(&page, 37), &[]), "解码结果与帧不一致");
+        let lit_rows: u32 = o.ops.iter().filter_map(|op| match op { Op::Lit { dst, .. } | Op::Fill { dst, .. } => Some(dst.h), _ => None }).sum();
+        assert!(lit_rows <= 37 + 8, "滚 37 行只该发约 37 行字面量，实发 {lit_rows}");
+        assert!(size(&o) * 3 < size(&first) * 2, "位移帧 {} 字节，首帧 {}", size(&o), size(&first));
+        // 往回滚也一样
+        let o2 = run(&mut enc, &mut cv, &p, &window(&page, 5));
+        assert!(o2.ops.iter().any(|op| matches!(op, Op::Copy { .. })));
+        assert!(rows_equal(&cv.px, &window(&page, 5), &[]));
+    }
+
+    #[test] fn scattered_changes_give_separate_tight_rects() {
+        let p = Params::new(); let base = vec![255u8; W * H * 4];
+        let mut enc = Encoder::new(W, H); let mut cv = Canvas::new(W, H);
+        run(&mut enc, &mut cv, &p, &base);
+        let mut f = base.clone();
+        for y in 10..14 { for x in [3usize, 4, 110, 111] { let o = (y * W + x) * 4; f[o..o + 3].copy_from_slice(&[0, 0, 0]) } }
+        let o = run(&mut enc, &mut cv, &p, &f);
+        let rects: Vec<Dst> = o.ops.iter().filter_map(|op| op.dst()).collect();
+        assert_eq!(rects.len(), 2, "两处分开的变化应是两个矩形：{rects:?}");
+        assert!(rects.iter().all(|d| d.w <= 2 && d.h == 4), "矩形应收紧：{rects:?}");
+        assert!(rows_equal(&cv.px, &f, &[]));
     }
 }

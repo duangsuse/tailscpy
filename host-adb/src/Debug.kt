@@ -135,6 +135,7 @@ class Debug(private val port: Int, private val pf: Platform, private val a11y: A
             "ping" -> return ok().put("rd", try { Native.version() } catch (e: Throwable) { null }).put("pid", android.os.Process.myPid()).put("sdk", android.os.Build.VERSION.SDK_INT).put("dev", dev)
             "status" -> return ok().put("display", pf.displayId).put("pkg", pkg).put("w", pf.w).put("h", pf.h).put("dpi", pf.dpi)
                 .put("seq", pf.seq).put("a11y", a11y.connected).put("settings", settings.applied).put("rec", rec != null).put("lease", leaseInfo())
+                .put("ingest", JSONObject().put("avgMs", pf.ingestAvgMs).put("maxMs", pf.ingestMaxMs).also { pf.ingestMaxMs = 0.0 })
             "apps" -> {
                 val inst = sh("pm list packages").lineSequence().map { it.removePrefix("package:").trim() }.toSet()
                 return ok().put("apps", JSONArray(WHITELIST.filter { it in inst }))
