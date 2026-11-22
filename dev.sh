@@ -39,6 +39,7 @@ in_use() {
   if echo "$l" | grep -q '"owner"'; then
     node -e 'const l=JSON.parse(process.argv[1]).lease; const idle=l.idleLimitMs>0&&l.idleMs>l.idleLimitMs; if(!idle){console.error(`会话正被 ${l.owner} 驱动（${Math.round(l.idleMs/1000)}s 前有操作）`);process.exit(0)} process.exit(1)' "$l" && return 0
   fi
+  if echo "$l" | grep -q '"viewer":true'; then echo "查看端（浏览器）正连着一个会话" >&2; return 0; fi
   if alive recorder && curl -s --max-time 1 http://localhost:$RPORT/api/state | grep -q '"rec":{'; then echo "录制器里有未保存的录制（先点“保存此重录”）" >&2; return 0; fi
   return 1
 }

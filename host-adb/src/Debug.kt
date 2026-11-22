@@ -71,7 +71,7 @@ class Debug(private val port: Int, private val pf: Platform, private val a11y: A
                 return ok().put("lease", leaseInfo())
             }
             "release" -> { if (holder === c) holder = null; return ok() }
-            "lease_info" -> return ok().put("lease", leaseInfo())
+            "lease_info" -> return ok().put("lease", leaseInfo()).put("viewer", session?.active == true)
         }
         if (cmd !in DRIVE) return null
         lostBy.remove(c.id)?.let { return err("lost: 租约已被 $it 接管").put("busy", true).put("lost", true).put("lease", leaseInfo()) }

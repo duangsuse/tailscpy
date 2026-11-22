@@ -108,3 +108,9 @@ mise use -g node@latest bun@latest
 | `bench/` | Rust：帧重放、朴素基线、网络模型、报表、x264 对照 |
 | `e2e/` | JS：调试口客户端、人工录制器、回放、场景 runner、探针 |
 | `cmp-scp/`、`old/`、`old-ov/` | 参考 / 对比用，不要改 |
+
+## 查看端（浏览器看 / 点 B 上的 App）
+
+`./dev.sh` 打印的“查看页”URL 直接打开。右上角选 App；左键点 / 长按，右键或 Esc = 返回；键盘打字（输入框有焦点时）。
+**有 Scroll 区域的页面**（A11y 有纵向列表）：滚轮 / 纵向拖动在本地滚动（见过的内容零流量，B 的采集头随后跟上补缺行）；`l` 面板显示视口 / 已知范围，可“导出长截屏 PNG”；`r` 看每次更新的矩形。吸顶条带、不响应滚轮的容器自动退回跟随模式（远端滚动，整屏差分 + 位移 Copy）。
+测试钩子：`__hj.S`（applied / applyMs / resyncs / scroll）、`__hj.snapshot()`（从 wasm 内存合成 A 当前画面）、`__hj.exportLong()`。
