@@ -30,6 +30,14 @@ object Native {
     @JvmStatic external fun ingest(buf: java.nio.ByteBuffer, rowStride: Int, w: Int, h: Int, hashes: java.nio.ByteBuffer): Int
     /** 当前采集帧拷进 dst（w*h*4） */
     @JvmStatic external fun pull(dst: ByteArray): Boolean
+    /** A11y 的 Scroll 区域提案：`[x,y,w,h,能往回,能往前]` 或 `[]` */
+    @JvmStatic external fun scrollRegion(json: String)
+    /** A 的视口（Scroll 区域顶的内容 y） */
+    @JvmStatic external fun view(y: Int)
+    /** 阻塞取采集头移动请求 JSON {px, v, x, y}；超时 null */
+    @JvmStatic external fun nextMove(timeoutMs: Int): String?
+    /** 点击换算 + 点前校验：内容 y → {ok, sy} / {ok:false, why} */
+    @JvmStatic external fun resolveTap(y: Int, waitMs: Int): String
     @Volatile var loaded = false
     fun load(path: String) { System.load(path); loaded = true }
 }

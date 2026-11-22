@@ -206,3 +206,25 @@ pub extern "system" fn Java_hj_Native_vaAttach(_env: JNIEnv, _c: JClass, on: jbo
 pub extern "system" fn Java_hj_Native_vaState(env: JNIEnv, _c: JClass, rows: jboolean) -> jstring {
     match core() { Some(c) => js(&env, &va::state(c, rows != 0).to_string()), None => js(&env, "{\"attached\":false}") }
 }
+
+/// A11y 的 Scroll 区域提案：`[x,y,w,h,能往回(0/1),能往前(0/1)]` 或 `[]`
+#[no_mangle]
+pub extern "system" fn Java_hj_Native_scrollRegion(mut env: JNIEnv, _c: JClass, json: JString) { let j = s(&mut env, &json); if let Some(c) = core() { c.scroll_proposal(&j) } }
+
+/// A 的视口（Scroll 区域顶的内容 y）
+#[no_mangle]
+pub extern "system" fn Java_hj_Native_view(_env: JNIEnv, _c: JClass, y: jint) { if let Some(c) = core() { c.view(y as i64) } }
+
+/// 阻塞取一条采集头移动请求（JSON：px / v / x / y）；超时返回 null
+#[no_mangle]
+pub extern "system" fn Java_hj_Native_nextMove(env: JNIEnv, _c: JClass, timeout_ms: jint) -> jstring {
+    let Some(c) = core() else { return std::ptr::null_mut() };
+    match c.next_move(Duration::from_millis(timeout_ms.max(1) as u64)) { Some(m) => env.new_string(m).map(|x| x.into_raw()).unwrap_or(std::ptr::null_mut()), None => std::ptr::null_mut() }
+}
+
+/// 点击换算 + 点前校验：内容 y → `{ok, sy}` / `{ok:false, why}`
+#[no_mangle]
+pub extern "system" fn Java_hj_Native_resolveTap(env: JNIEnv, _c: JClass, y: jint, wait_ms: jint) -> jstring {
+    let r = match core() { Some(c) => c.resolve_tap(y as i64, Duration::from_millis(wait_ms.max(0) as u64)), None => format!(r#"{{"ok":true,"sy":{y}}}"#) };
+    env.new_string(r).map(|x| x.into_raw()).unwrap_or(std::ptr::null_mut())
+}

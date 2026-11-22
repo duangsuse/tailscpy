@@ -28,7 +28,24 @@ const S: any = (window as any).__hj = {
   w: 0, h: 0, connected: false, editable: false, apps: [] as any[], params: [] as any[], pkg: '', stats: null as any,
   rxBytes: 0, rxWin: [] as [number, number][], txMsgs: 0, verifyFail: 0, applyErr: '', lastSeq: 0, rtt: [] as number[], probe: '', mask: 0, replaced: false,
 }
-;(window as any).__hj = { S, sendUp: (m: any) => send(m), canvasHash: () => canvasHash() }
+;(window as any).__hj = { S, sendUp: (m: any) => send(m), canvasHash: () => canvasHash(), snapshot: (k?: number) => snapshot(k) }
+/** 测试用：直接从 wasm 内存合成 A 当前看到的画面（区域 0 + Scroll 区域按本地视口），不依赖 requestAnimationFrame。返回 PNG dataURL */
+async function snapshot(k = 0.5): Promise<string> {
+  const W = S.w, H = S.h, mem = wasm.memory.buffer
+  const img = new ImageData(new Uint8ClampedArray(new Uint8Array(mem, wasm.rd_canvas_ptr(), W * H * 4)), W, H)
+  if (SC) {
+    const { x, y, w, h } = SC.rect, vy = Math.round(SC.vy), d = img.data
+    for (let r = 0; r < h; r++) {
+      const cy = vy + r, t = Math.floor(cy / TILE), ptr = wasm.rd_scroll_tile_ptr(t), o = ((y + r) * W + x) * 4
+      const row = ptr ? new Uint8Array(mem, ptr + (cy - t * TILE) * w * 4, w * 4) : null
+      for (let i = 0; i < w; i++) { if (row && row[i * 4 + 3]) { d[o + i * 4] = row[i * 4]; d[o + i * 4 + 1] = row[i * 4 + 1]; d[o + i * 4 + 2] = row[i * 4 + 2]; d[o + i * 4 + 3] = 255 } else { d[o + i * 4] = 255; d[o + i * 4 + 1] = 0; d[o + i * 4 + 2] = 255; d[o + i * 4 + 3] = 255 } }
+    }
+  }
+  const oc = new OffscreenCanvas(W, H); oc.getContext('2d')!.putImageData(img, 0, 0)
+  const sc = new OffscreenCanvas(Math.round(W * k), Math.round(H * k)); sc.getContext('2d')!.drawImage(oc, 0, 0, sc.width, sc.height)
+  const b = await sc.convertToBlob({ type: 'image/png' }); const u8 = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000))
+  return 'data:image/png;base64,' + btoa(s)
+}
 let cv = $('cv') as HTMLCanvasElement, ctx = cv.getContext('2d')!
 const ov = $('ov') as HTMLCanvasElement, octx = ov.getContext('2d')!
 
@@ -124,7 +141,7 @@ function faultText(code: string, msg: string) {
 }
 
 function openCanvas(w: number, h: number) {
-  S.w = w; S.h = h; wasm.rd_canvas_init(w, h)
+  S.w = w; S.h = h; wasm.rd_canvas_init(w, h); SC = null; S.scroll = null
   cv.width = ov.width = w; cv.height = ov.height = h
   const wrap = $('wrap'); const fit = () => { const st = $('stage'); const s = Math.min(st.clientWidth / w, st.clientHeight / h); wrap.style.width = w * s + 'px'; wrap.style.height = h * s + 'px'; S.scale = s; renderPanel() }
   fit(); (window as any).onresize = fit
@@ -137,11 +154,16 @@ const flashes: any[] = []
 async function applyTx(body: Uint8Array) {
   const t0 = performance.now()
   const n = withBytes(body, (p, l) => wasm.rd_down_apply(p, l))
-  if (n < 0) { S.applyErr = outText(0); S.resyncs = (S.resyncs || 0) + 1; console.warn('Tx 应用失败，Resync：', S.applyErr); send({ Resync: { page: 1 } }); return }
+  if (n < 0) { S.applyErr = outText(wasm.rd_out_len()); S.resyncs = (S.resyncs || 0) + 1; console.warn('Tx 应用失败，Resync：', S.applyErr); send({ Resync: { page: 1 } }); return }
   const m = JSON.parse(outText(n)); const t = m.Tx
-  if (!t) { return }   // Page 等
+  if (m.Page) { onPage(m.Page); return }
+  if (!t) { return }
   S.txMsgs++; S.lastSeq = t.seq
-  for (const r of t.rects) { addDirty(r.x, r.y, r.w, r.h); if (r.k !== 'Verify') flashes.push({ ...r, t: performance.now() }) }
+  for (const r of t.rects) {
+    if (r.r === 1 && SC) scDirty(r.y, r.y + r.h); else addDirty(r.x, r.y, r.w, r.h)
+    if (r.k !== 'Verify') flashes.push({ ...r, t: performance.now() })
+  }
+  if (SC && t.known) { SC.known = t.known; if (SC.known[2] || SC.known[3]) clampView() }
   if (t.verify_fail.length) { S.verifyFail += t.verify_fail.length; console.warn('校验失败', t.verify_fail) }
   // 有损图片：wasm 不带 JPEG 解码，浏览器原生解（createImageBitmap）后写回画布
   for (const im of t.images) {
@@ -158,6 +180,60 @@ async function applyTx(body: Uint8Array) {
   S.applyMs = (S.applyMs || 0) * 0.9 + (performance.now() - t0) * 0.1; S.applied = (S.applied || 0) + 1
   scheduleRender()
 }
+// ───────── Scroll 区域：A 本地滚动（30 §2）─────────
+// 长画布在 wasm 里按 TILE 行分块；每块对应一张离屏 canvas，合成时按视口 drawImage（GPU 拷贝），没内容的行（alpha=0）露出占位色
+let SC: any = null
+const TILE = 1024
+function onPage(pg: any) {
+  const r = pg.regions.find((x: any) => x.kind === 'Scroll')
+  SC = r ? { rect: r.rect, vy: r.start_y, vel: 0, known: null, tiles: new Map(), dirty: new Map(), bg: '#000', bgSet: false, sent: NaN, anim: false } : null
+  S.scroll = SC; ctx.clearRect(0, 0, S.w, S.h); dirty = [0, 0, S.w, S.h]; scheduleRender()
+}
+function scDirty(y0: number, y1: number) {
+  for (let t = Math.floor(y0 / TILE); t * TILE < y1; t++) {
+    const a = Math.max(y0, t * TILE) - t * TILE, b = Math.min(y1, (t + 1) * TILE) - t * TILE
+    const d = SC.dirty.get(t); SC.dirty.set(t, d ? [Math.min(d[0], a), Math.max(d[1], b)] : [a, b])
+  }
+}
+function clampView() {
+  if (!SC?.known) return
+  const [mn, mx, top, bot] = SC.known, h = SC.rect.h
+  if (bot && SC.vy > mx - h) { SC.vy = Math.max(mx - h, top ? mn : -Infinity); SC.vel = 0 }
+  if (top && SC.vy < mn) { SC.vy = mn; SC.vel = 0 }
+}
+function scrollBy(dy: number) { if (!SC) return; SC.vy += dy; clampView(); scheduleRender(); sendView() }
+function inRect(p: any) { return SC && p.x >= SC.rect.x && p.x < SC.rect.x + SC.rect.w && p.y >= SC.rect.y && p.y < SC.rect.y + SC.rect.h }
+/** 屏幕坐标的点 → 协议坐标：Scroll 区域里 y 是内容坐标 */
+function toPt(p: any) { return inRect(p) ? { region: 1, x: p.x, y: Math.round(SC.vy + p.y - SC.rect.y) } : p }
+function drawScroll() {
+  const w = SC.rect.w, mem = wasm.memory.buffer
+  for (const [t, [a, b]] of SC.dirty) {   // 新写入的行搬到对应的离屏 canvas
+    const ptr = wasm.rd_scroll_tile_ptr(t); if (!ptr) continue
+    let c = SC.tiles.get(t); if (!c) { c = new OffscreenCanvas(w, TILE); SC.tiles.set(t, c) }
+    const img = new ImageData(new Uint8ClampedArray(mem, ptr + a * w * 4, (b - a) * w * 4), w, b - a)
+    c.getContext('2d')!.putImageData(img, 0, a)
+    if (!SC.bgSet) { const px = new Uint8Array(mem, ptr + a * w * 4, 4); if (px[3]) { SC.bg = `rgb(${px[0]},${px[1]},${px[2]})`; SC.bgSet = true } }
+  }
+  SC.dirty.clear()
+  const { x, y, h } = SC.rect, vy = Math.round(SC.vy)
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip()
+  ctx.fillStyle = SC.bg; ctx.fillRect(x, y, w, h)
+  for (let t = Math.floor(vy / TILE); t * TILE < vy + h; t++) {
+    const c = SC.tiles.get(t); if (!c) continue
+    const s0 = Math.max(vy, t * TILE), s1 = Math.min(vy + h, (t + 1) * TILE)
+    ctx.drawImage(c, 0, s0 - t * TILE, w, s1 - s0, x, y + s0 - vy, w, s1 - s0)
+  }
+  ctx.restore()
+  sendView()
+}
+// 每帧（≥16 ms）最多一条 View，新值覆盖旧值；不依赖 requestAnimationFrame（标签页在后台时它不跑，B 也得知道视口）
+function sendView() {
+  if (!SC || !S.connected) return
+  const vy = Math.round(SC.vy), now = performance.now()
+  if (vy === SC.sent) return
+  if (now - (SC.sentAt || 0) < 16) { if (!SC.viewTimer) SC.viewTimer = setTimeout(() => { SC.viewTimer = 0; sendView() }, 16); return }
+  SC.sent = vy; SC.sentAt = now; send({ View: { page: 1, region: 1, y: vy, vy: Math.round(SC.vel) } })
+}
 function addDirty(x: number, y: number, w: number, h: number) {
   if (!dirty) dirty = [x, y, x + w, y + h]; else { dirty[0] = Math.min(dirty[0], x); dirty[1] = Math.min(dirty[1], y); dirty[2] = Math.max(dirty[2], x + w); dirty[3] = Math.max(dirty[3], y + h) }
 }
@@ -170,6 +246,13 @@ function render() {
     const img = new ImageData(new Uint8ClampedArray(wasm.memory.buffer, wasm.rd_canvas_ptr(), S.w * S.h * 4), S.w, S.h)
     ctx.putImageData(img, 0, 0, x0, y0, x1 - x0, y1 - y0)
     if (S.mask === 2) drawLayers()
+  }
+  if (SC && S.w) {
+    if (SC.anim) {   // 惯性：A 自己的动画，不进协议
+      SC.vy += SC.vel / 60; SC.vel *= 0.94; clampView()
+      if (Math.abs(SC.vel) < 20) { SC.anim = false; SC.vel = 0 } else scheduleRender()
+    }
+    drawScroll()
   }
   drawFlashes()
 }
@@ -186,7 +269,8 @@ function drawFlashes() {
   if (S.mask !== 1) { if (S.mask !== 2) octx.clearRect(0, 0, S.w, S.h); return }
   octx.clearRect(0, 0, S.w, S.h); const now = performance.now()
   for (let i = flashes.length - 1; i >= 0; i--) { const f = flashes[i], a = 1 - (now - f.t) / 1500; if (a <= 0) { flashes.splice(i, 1); continue }
-    octx.globalAlpha = a; octx.strokeStyle = KC[f.k] || '#fff'; octx.lineWidth = 4; octx.strokeRect(f.x + 2, f.y + 2, f.w - 4, f.h - 4) }
+    const fx = f.r === 1 && SC ? SC.rect.x + f.x : f.x, fy = f.r === 1 && SC ? SC.rect.y + f.y - SC.vy : f.y
+    octx.globalAlpha = a; octx.strokeStyle = KC[f.k] || '#fff'; octx.lineWidth = 4; octx.strokeRect(fx + 2, fy + 2, f.w - 4, f.h - 4) }
   octx.globalAlpha = 1
   if (flashes.length) scheduleRender()
 }
@@ -220,27 +304,47 @@ wrap.addEventListener('pointerdown', e => {
   if (e.button !== 0) return
   wrap.setPointerCapture(e.pointerId)
   const p = pos(e)
-  down = { x: e.clientX, y: e.clientY, p, drag: false, long: false, dot: dot(e) }
-  down.timer = setTimeout(() => { if (down && !down.drag) { down.long = true; send({ LongPress: { page: 1, at: p } }) } }, LONG_MS)
+  if (SC) { SC.anim = false; SC.vel = 0 }
+  down = { x: e.clientX, y: e.clientY, p, drag: false, long: false, dot: dot(e), local: false }
+  down.timer = setTimeout(() => { if (down && !down.drag) { down.long = true; send({ LongPress: { page: 1, at: toPt(p) } }) } }, LONG_MS)
 })
 wrap.addEventListener('pointermove', e => {
   if (!down) return
   if (!down.drag && Math.hypot(e.clientX - down.x, e.clientY - down.y) > SLOP && !down.long) {
-    down.drag = true; clearTimeout(down.timer); send({ Touch: { page: 1, phase: 0, at: down.p, dt: 0 } }); down.t = performance.now()
+    down.drag = true; clearTimeout(down.timer); down.t = performance.now()
+    // 起点在 Scroll 区域且以纵向为主 → 本地滚动（不把拖动转发成 B 的触摸滑动，30 §3）
+    down.local = inRect(down.p) && Math.abs(e.clientY - down.y) >= Math.abs(e.clientX - down.x)
+    if (down.local) { down.vy0 = SC.vy; down.ly = e.clientY; down.lt = down.t }
+    else send({ Touch: { page: 1, phase: 0, at: down.p, dt: 0 } })
+  }
+  if (down.drag && down.local) {
+    const k = S.h / wrap.getBoundingClientRect().height, now = performance.now()
+    SC.vy = down.vy0 - (e.clientY - down.y) * k; clampView(); sendView()
+    const dt = Math.max(1, now - down.lt); SC.vel = SC.vel * 0.6 + (-(e.clientY - down.ly) * k / dt * 1000) * 0.4; down.ly = e.clientY; down.lt = now
+    scheduleRender(); return
   }
   if (down.drag) { const now = performance.now(); send({ Touch: { page: 1, phase: 1, at: pos(e), dt: Math.round(now - down.t) } }); down.t = now }
 })
 wrap.addEventListener('pointerup', e => {
   if (!down) return
   clearTimeout(down.timer)
-  if (down.drag) send({ Touch: { page: 1, phase: 2, at: pos(e), dt: Math.round(performance.now() - down.t) } })
-  else if (!down.long) send({ Tap: { page: 1, at: down.p } })
+  if (down.drag && down.local) { if (performance.now() - down.lt < 80 && Math.abs(SC.vel) > 50) { SC.anim = true; scheduleRender() } else SC.vel = 0 }
+  else if (down.drag) send({ Touch: { page: 1, phase: 2, at: pos(e), dt: Math.round(performance.now() - down.t) } })
+  else if (!down.long) send({ Tap: { page: 1, at: toPt(down.p) } })
   setTimeout(() => down?.dot?.remove(), 0); down = null
 })
 function dot(e: PointerEvent) { const d = document.createElement('div'); const r = wrap.getBoundingClientRect()
   d.style.cssText = `position:absolute;width:20px;height:20px;border-radius:50%;background:#fff6;left:${e.clientX - r.left - 10}px;top:${e.clientY - r.top - 10}px;pointer-events:none`
   wrap.appendChild(d); setTimeout(() => d.remove(), 600); return d }   // 按下反馈：短暂的圆点
-wrap.addEventListener('wheel', e => { e.preventDefault(); if (!S.w) return; send({ Wheel: { page: 1, at: pos(e), dx: e.deltaX / 100, dy: e.deltaY / 100 } }) }, { passive: false })
+wrap.addEventListener('wheel', e => {
+  e.preventDefault(); if (!S.w) return
+  const p = pos(e)
+  if (inRect(p) && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {   // 滚动区里的滚轮：本地滚动，立即合成
+    const k = S.h / wrap.getBoundingClientRect().height, px = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * SC.rect.h : e.deltaY
+    SC.anim = false; SC.vel = 0; scrollBy(px * k); return
+  }
+  send({ Wheel: { page: 1, at: p, dx: e.deltaX / 100, dy: e.deltaY / 100 } })
+}, { passive: false })
 
 const KEYS: any = { Enter: 66, Backspace: 67, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93, Space: 62 }
 const ime = $('ime') as HTMLTextAreaElement

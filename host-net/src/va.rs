@@ -30,7 +30,7 @@ pub fn attach(core: &Arc<Core>) {
             let mut ack = None;
             match d {
                 Down::Page { seq, regions, op: PageOp::Replace, .. } => {
-                    if let Some(r) = regions.first() { va.canvas = Some(Canvas::new(r.rect.w as usize, r.rect.h as usize)) }
+                    if let Some(r) = regions.first() { let mut cv = Canvas::new(r.rect.w as usize, r.rect.h as usize); cv.set_regions(&regions); va.canvas = Some(cv) }
                     va.applied_seq = seq; ack = Some(seq);
                 }
                 Down::Tx { seq, ops, .. } => {

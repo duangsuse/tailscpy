@@ -68,6 +68,7 @@ class Session(private val dbg: Debug, private val pf: Platform, private val a11y
         File(dir, "url.txt").writeText(urls.let { a -> (0 until a.length()).joinToString("\n") { i -> a.getJSONObject(i).let { "${it.getString("kind")} ${it.getString("url")}" } } } + "\n")
         Thread({ upLoop() }, "hj-up").also { it.isDaemon = true }.start()
         Thread({ watchLoop() }, "hj-watch").also { it.isDaemon = true }.start()
+        Thread({ moveLoop() }, "hj-move").also { it.isDaemon = true }.start()
     }
 
     private fun appsJson(): String {
@@ -121,8 +122,8 @@ class Session(private val dbg: Debug, private val pf: Platform, private val a11y
         when (name) {
             "Open" -> openApp(b.getString("pkg"), b.optJSONObject("geom"))
             "Close" -> closeApp()
-            "Tap" -> need { val (x, y) = pt(b); pf.tap(x, y); afterInput() }
-            "LongPress" -> need { val (x, y) = pt(b); pf.tap(x, y, 650); afterInput() }
+            "Tap" -> need { tapAt(b, 40) }
+            "LongPress" -> need { tapAt(b, 650) }
             "Touch" -> need { val (x, y) = pt(b); pf.touch(0, b.getInt("phase"), x, y); if (b.getInt("phase") == 2) afterInput() }
             // Wheel 的 dx/dy 单位是“格”（A 把像素除以一格像素数）。浏览器 deltaY>0 = 往下滚 = Android 的 AXIS_VSCROLL 为负
             "Wheel" -> need { val (x, y) = pt(b); pf.wheel(x, y, -b.getDouble("dy").toFloat(), b.getDouble("dx").toFloat()); afterInput() }
@@ -136,11 +137,31 @@ class Session(private val dbg: Debug, private val pf: Platform, private val a11y
             "ClipSet" -> pf.clipSet(b.getString("s"))
             "ClipGet" -> sendClip()
             "Resync" -> if (active) resend()
-            "View", "Forget", "Persisted", "Inventory", "VerifyFail" -> {}   // M2/M3 才有用
+            "View" -> need { if (b.optInt("region") == 1) Native.view(b.getInt("y")) }
+            "Forget", "Persisted", "Inventory", "VerifyFail" -> {}   // M3 才有用
             else -> log("忽略 Up::$name")
         }
     }
     private fun need(f: () -> Unit) { if (active) f() }
+    /** 点按：Scroll 区域里的点是内容坐标，先换算（必要时先移采集头）并做点前校验（30 §6）；不一致回 Stale 不点 */
+    private fun tapAt(b: JSONObject, holdMs: Long) {
+        val at = b.getJSONObject("at"); val x = at.getDouble("x").toFloat()
+        var y = at.getDouble("y").toFloat()
+        if (at.optInt("region") == 1) {
+            val r = JSONObject(Native.resolveTap(at.getInt("y"), 1500))
+            if (!r.getBoolean("ok")) { fault("Stale", if (r.optString("why") == "Stale") "内容已变，没有点" else "采集头没能移到点击处"); return }
+            y = r.getInt("sy").toFloat()
+        }
+        pf.tap(x, y, holdMs); afterInput()
+    }
+    /** 采集头移动：Rust 调度（帧 / 视口 / 点击驱动）给出滚轮轴值，这里只管注入。阻塞取，不轮询 */
+    private fun moveLoop() {
+        while (true) {
+            val j = try { Native.nextMove(1000) } catch (e: Throwable) { null } ?: continue
+            if (!active) continue
+            try { val o = JSONObject(j); pf.wheel(o.getDouble("x").toFloat(), o.getDouble("y").toFloat(), o.getDouble("v").toFloat(), 0f) } catch (e: Throwable) { log("采集头移动出错: $e") }
+        }
+    }
     private fun pt(b: JSONObject): Pair<Float, Float> = b.getJSONObject("at").let { it.getDouble("x").toFloat() to it.getDouble("y").toFloat() }
 
     private fun sendClip() { pf.clipGet()?.let { down(JSONObject().put("Clip", JSONObject().put("s", it))) } }
@@ -157,7 +178,7 @@ class Session(private val dbg: Debug, private val pf: Platform, private val a11y
         val r = dbg.openSession(req)
         if (!r.optBoolean("ok")) { fault("AppGone", r.optString("err")); return }
         sessPkg = pkg; geomW = r.getInt("w"); geomH = r.getInt("h"); geomDpi = r.getInt("dpi")
-        offStrikes = 0; goneStrikes = 0; blankStrikes = 0; lastEditable = false; lastHints = ""
+        offStrikes = 0; goneStrikes = 0; blankStrikes = 0; lastEditable = false; lastHints = ""; lastScroll = ""
         // 采集走 Rust 时帧已经在编码器那份缓冲里（Native.ingest 顺带通知编码线程），这里什么都不用做
         val fl: (FrameMeta) -> Unit = { m -> if (m.changedRows > 0 && !pf.nativeIngest) Native.frame(pf.curLocked()) }
         frameL = fl; pf.onFrame(fl)
@@ -208,7 +229,8 @@ class Session(private val dbg: Debug, private val pf: Platform, private val a11y
             if (!active) continue
             try {
                 if (detachAt > 0 && now >= detachAt) { detachAt = 0; log("断线超时，关闭会话"); closeApp(); continue }
-                if (hintAt in 1..now && now - lastTree >= 150) { hintAt = 0; lastTree = now; refreshHints() }
+                // A11y 提案：输入后 300 ms，以及每 1.5 s 兜底一次（App 异步加载完列表后才出现可滚动节点）
+                if ((hintAt in 1..now && now - lastTree >= 150) || now - lastTree >= 1500) { hintAt = 0; lastTree = now; refreshHints() }
                 if ((stackAt in 1..now) || now - lastStackCheck >= 2000) { stackAt = 0; lastStackCheck = now; checkStack() }
                 if (now - lastSec >= 1000) {
                     lastSec = now
@@ -218,8 +240,11 @@ class Session(private val dbg: Debug, private val pf: Platform, private val a11y
         }
     }
 
+    private var lastScroll = ""
     private fun refreshHints() {
         if (!a11y.connected || pf.displayId < 0) return
+        val sc = a11y.mainScroll(pf.displayId)
+        if (sc != lastScroll) { lastScroll = sc; Native.scrollRegion(sc); log("Scroll 提案 $sc") }
         val h = a11y.imageRects(pf.displayId, 3600).toString()
         if (h != lastHints) { lastHints = h; Native.hints(h) }
         val ed = a11y.editableFocus(pf.displayId)

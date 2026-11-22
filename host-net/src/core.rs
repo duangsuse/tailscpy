@@ -57,6 +57,11 @@ pub struct Core {
     pub last_push: Mutex<Instant>,
     pub deferring: std::sync::atomic::AtomicBool,
     pub va: Mutex<Option<crate::va::VaState>>,
+    /// 采集头移动请求（JSON：px / v / x / y），Kotlin 的注入线程用 `Native.nextMove` 阻塞取
+    pub moves: Mutex<VecDeque<String>>,
+    pub mv_cv: Condvar,
+    /// 待执行点击要求的采集头目标（调度 ①）
+    pub tap_want: Mutex<Option<i64>>,
 }
 
 pub const PAGE: PageId = 1;
@@ -69,6 +74,7 @@ impl Core {
             conn: Mutex::new(None), conn_seq: AtomicU64::new(0), enc: Mutex::new(None), frame: Mutex::new(Frame { buf: vec![], w: 0, h: 0 }),
             work: Mutex::new(Work::default()), cv: Condvar::new(), tx_seq: AtomicU64::new(0), sent: AtomicU64::new(0), acked: AtomicU64::new(0),
             pending: Mutex::new(VecDeque::new()), stats: Mutex::new(StatsAcc::default()), rev: AtomicU64::new(0), t0: Instant::now(), last_push: Mutex::new(Instant::now()), deferring: std::sync::atomic::AtomicBool::new(false), va: Mutex::new(None),
+            moves: Mutex::new(VecDeque::new()), mv_cv: Condvar::new(), tap_want: Mutex::new(None),
         })
     }
 
@@ -117,17 +123,18 @@ impl Core {
 
     /// 新会话 / 重连 / `Resync`：A 的缓存作废，整屏重发。
     pub fn begin(&self, w: usize, h: usize) {
-        {
+        // 新会话 / 重连 / Resync：A 的一切作废。在途账也清掉——A 不会再确认 Resync 之前的 Tx，留着会把帧数背压永远卡住
+        self.reset_flow();
+        let regions = {
             let mut e = self.enc.lock().unwrap();
-            match e.as_mut() { Some(en) if en.w == w && en.h == h => en.reset_a(), _ => *e = Some(Encoder::new(w, h)) }
-        }
-        // 帧缓冲的尺寸由采集（Native.ingest / Native.frame）自己维护：这里清零会让静止画面在下一次变化前一直是黑的
-        { let f = self.frame.lock().unwrap(); let _ = (f.w, f.h); }
+            let p = self.params.lock().unwrap().clone();
+            match e.as_mut() { Some(en) if en.w == w && en.h == h => en.reset_all(&p), _ => *e = Some(Encoder::new(w, h)) }
+            e.as_ref().unwrap().regions()
+        };
         *self.stats.lock().unwrap() = StatsAcc::default();
         self.rev.store(0, Ordering::Relaxed);
         let seq = self.next_seq();
-        self.send_tx(seq, &Down::Page { seq, id: PAGE, op: PageOp::Replace, temp: true, modal: None, at_root: true,
-            regions: vec![Region { id: 0, kind: RegionKind::Fixed { anchor: 0, z: 0 }, rect: Rect { x: 0, y: 0, w: w as u32, h: h as u32 }, start_y: 0 }] });
+        self.send_tx(seq, &Down::Page { seq, id: PAGE, op: PageOp::Replace, temp: true, modal: None, at_root: true, regions });
         self.kick();
     }
 
@@ -139,7 +146,48 @@ impl Core {
             && self.last_push.lock().unwrap().elapsed() >= Duration::from_millis(250)
     }
 
-    pub fn end(&self) { *self.enc.lock().unwrap() = None }
+    pub fn end(&self) { *self.enc.lock().unwrap() = None; self.moves.lock().unwrap().clear(); *self.tap_want.lock().unwrap() = None }
+
+    pub fn now_ms(&self) -> u64 { self.t0.elapsed().as_millis() as u64 }
+
+    /// 调度采集头（30 §4）：只在帧编完 / A 视口变了 / 有点击待执行时调用，不用定时器
+    pub fn schedule(&self) {
+        let p = self.params.lock().unwrap().clone();
+        let tgt = *self.tap_want.lock().unwrap();
+        let mv = self.enc.lock().unwrap().as_mut().and_then(|e| e.want_move(&p, self.now_ms(), tgt));
+        if let Some((px, v, x, y)) = mv {
+            let mut q = self.moves.lock().unwrap(); q.clear();
+            q.push_back(format!(r#"{{"px":{px},"v":{v},"x":{x},"y":{y}}}"#)); drop(q); self.mv_cv.notify_all();
+        }
+    }
+    pub fn next_move(&self, timeout: Duration) -> Option<String> {
+        let mut q = self.moves.lock().unwrap();
+        if q.is_empty() { q = self.mv_cv.wait_timeout(q, timeout).unwrap().0 }
+        q.pop_front()
+    }
+    pub fn view(&self, y: i64) { if let Some(e) = self.enc.lock().unwrap().as_mut() { e.set_view(y) } self.schedule() }
+    /// A11y 的 Scroll 提案：`[x,y,w,h,能往回,能往前]` 或 `[]`
+    pub fn scroll_proposal(&self, json: &str) {
+        let v: Vec<f64> = serde_json::from_str(json).unwrap_or_default();
+        let r = (v.len() >= 6).then(|| (Rect { x: v[0] as u32, y: v[1] as u32, w: v[2] as u32, h: v[3] as u32 }, v[4] != 0.0, v[5] != 0.0));
+        if let Some(e) = self.enc.lock().unwrap().as_mut() { e.propose_scroll(r) }
+        self.kick();
+    }
+    /// 点击换算 + 点前校验（30 §6）：内容 y → 屏幕 y；不在采集范围就先移采集头（调度 ①），最多等 wait
+    pub fn resolve_tap(&self, cy: i64, wait: Duration) -> String {
+        let t = Instant::now();
+        loop {
+            let r = self.enc.lock().unwrap().as_ref().map(|e| e.tap_target(cy));
+            match r {
+                None => return format!(r#"{{"ok":true,"sy":{cy}}}"#),
+                Some(Ok(sy)) => { *self.tap_want.lock().unwrap() = None; return format!(r#"{{"ok":true,"sy":{sy}}}"#) }
+                Some(Err(None)) => { *self.tap_want.lock().unwrap() = None; self.kick(); return r#"{"ok":false,"why":"Stale"}"#.into() }
+                Some(Err(Some(target))) => { *self.tap_want.lock().unwrap() = Some(target); self.schedule() }
+            }
+            if t.elapsed() >= wait { *self.tap_want.lock().unwrap() = None; return r#"{"ok":false,"why":"timeout"}"#.into() }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 
     pub fn stats_down(&self) -> Down {
         let s = self.stats.lock().unwrap();
@@ -187,14 +235,22 @@ pub fn encoder_loop(core: Arc<Core>) {
         // 2. 编
         let p = core.params.lock().unwrap().clone();
         let t = Instant::now();
-        let (ops, rows, defer) = {
+        let (ops, rows, defer, regions, kick_ms, notes) = {
             let mut g = core.enc.lock().unwrap();
             let Some(enc) = g.as_mut() else { continue };
             { let f = core.frame.lock().unwrap(); if f.w == enc.w && f.h == enc.h { enc.push_frame(&f.buf, f.w * 4); } }
-            let o = enc.encode(&p, core.t0.elapsed().as_millis() as u64); (o.ops, o.rows, o.defer)
+            let o = enc.encode(&p, core.now_ms()); (o.ops, o.rows, o.defer, o.regions, o.kick_ms, std::mem::take(&mut enc.notes))
         };
+        for n in notes { println!("[hj-enc] {n}") }
         core.deferring.store(defer, Ordering::Relaxed);
         if defer { core.kick_later(50) }   // 有压后的条带：50 ms 后再编（等 A11y 提案），不睡线程
+        if let Some(ms) = kick_ms { core.kick_later(ms) }   // 滚动停稳后要写右缘窄带 / 整行复核：到点再编一次
+        // 区域变了：先在同一条有序流上发 Page{Replace}（A 据此重建画布），再发 Tx
+        if let Some(regions) = regions {
+            let seq = core.next_seq();
+            core.send_tx(seq, &Down::Page { seq, id: PAGE, op: PageOp::Replace, temp: true, modal: None, at_root: true, regions });
+        }
+        core.schedule();
         if ops.is_empty() { continue }
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         // 3. 统计：按 Op 的线上字节（postcard 每个 Op 编一次；整条 Tx 只在发送时编一次）

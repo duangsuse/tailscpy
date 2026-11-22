@@ -97,6 +97,12 @@ impl Encoder {
     }
     fn remask_all(&mut self) { for y in 0..self.h { self.remask_row(y) } }
 
+    /// A 整个作废（Resync / 重连）：区域 0 与 Scroll 长画布都从空白重来，区域保持不变
+    pub fn reset_all(&mut self, p: &Params) {
+        self.reset_a();
+        if let Some(sc) = self.scroll.as_mut() { let (r, f) = (sc.rect, sc.factor); *sc = ScrollEnc::new(r, p, f) }
+        self.regions_changed = false;
+    }
     /// A11y 的 Scroll 区域提案（`None` = 没有可纵向滚动的节点）
     pub fn propose_scroll(&mut self, r: Option<(Rect, bool, bool)>) { self.proposal = r }
     /// A 的视口
@@ -108,7 +114,8 @@ impl Encoder {
         let sc = self.scroll.as_mut()?;
         if sc.expect.is_some() {
             if self.move_at.is_some_and(|t| now_ms.saturating_sub(t) < 700) { return None }
-            sc.expect = None;   // 注入后迟迟没有对上的帧：放弃这一步
+            // 注入后 700 ms 内一直没滚：到头（30 §4：注入滚动后位移为 0）
+            if let Some(e) = sc.expect.take() { if e < 0 { sc.at_top = true } else { sc.at_bottom = true } }
         }
         let h = sc.rect.h as i64;
         let want = target.or(self.view_y)?;
@@ -140,8 +147,10 @@ impl Encoder {
 
     fn apply_proposal(&mut self, p: &Params) {
         if p.get("scroll_on") < 0.5 { if self.scroll.is_some() { self.scroll = None; self.regions_changed = true } return }
-        let want = self.proposal.map(|x| x.0).filter(|r| r.h as usize >= self.h / 4 && r.w >= self.w as u32 / 2 && Some(*r) != self.vetoed);
+        let mut want = self.proposal.map(|x| x.0).filter(|r| r.h as usize >= self.h / 4 && r.w >= self.w as u32 / 2 && Some(*r) != self.vetoed);
         let cur = self.scroll.as_ref().map(|s| s.rect);
+        // 同一个滚动节点的矩形小幅变化（底栏滑出 / 滑入改了浮层裁剪）不换区域：换区域 = 整页重发
+        if let (Some(c), Some(w)) = (cur, want) { if c.x == w.x && c.y == w.y && c.w == w.w && (c.h as i64 - w.h as i64).unsigned_abs() * 4 <= c.h as u64 { want = Some(c) } }
         if want != cur {
             self.scroll = want.map(|r| ScrollEnc::new(r, p, self.factor));
             self.regions_changed = true;
@@ -762,5 +771,20 @@ mod tests {
         enc.propose_scroll(Some((rect, true, true)));
         step(&mut enc, &mut cv, &p, &screen(&page, 90, true), 60, None);
         assert!(enc.scroll.is_none());
+    }
+
+    #[test] fn frame_before_injected_scroll_is_not_an_edge() {
+        let mut p = Params::new(); p.set("motion_edge_px", 8.0);
+        let page = tall_page(900); let rect = Rect { x: 0, y: TOP as u32, w: W as u32, h: (H - TOP) as u32 };
+        let mut enc = Encoder::new(W, H); let mut cv = Canvas::new(W, H);
+        enc.propose_scroll(Some((rect, false, true)));
+        step(&mut enc, &mut cv, &p, &screen(&page, 0, false), 0, None);
+        // 注入 100 px 后先来一帧没滚的（只是别处变了一点），再来滚了的
+        let mut f = screen(&page, 0, false); f[0] = 1;
+        step(&mut enc, &mut cv, &p, &f, 10, Some(100));
+        assert!(!enc.scroll.as_ref().unwrap().at_bottom, "没滚的帧不能当作到底");
+        step(&mut enc, &mut cv, &p, &screen(&page, 100, false), 20, None);
+        assert_eq!(enc.scroll.as_ref().unwrap().head, crate::scroll::START + 100);
+        assert!(view_ok(&cv, &page, crate::scroll::START + 60, 8) > 100);
     }
 }

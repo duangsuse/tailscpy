@@ -124,6 +124,49 @@ class A11y {
         return false
     }
 
+    /**
+     * Scroll 区域提案（20 §3，goal-fix R1：区域只由 A11y 提案，像素只否决）：虚拟屏上面积最大的可纵向滚动节点
+     * （有 SCROLL_FORWARD / BACKWARD 动作，排除横向容器）。返回 `[x,y,w,h,能往回,能往前]`，没有就 `[]`。
+     */
+    fun mainScroll(display: Int): String {
+        var best: AccessibilityNodeInfo? = null; var bestArea = 0; var bf = false; var bb = false
+        fun walk(n: AccessibilityNodeInfo, d: Int) {
+            val cls = n.className?.toString() ?: ""
+            if (n.isScrollable && n.isVisibleToUser && !cls.contains("Horizontal") && !cls.contains("ViewPager") && !cls.contains("TabLayout")) {
+                val acts = n.actionList.map { it.id }
+                val f = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in acts; val b = AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD in acts
+                val r = Rect(); n.getBoundsInScreen(r)
+                val area = r.width() * r.height()
+                if ((f || b) && r.height() > r.width() / 3 && area > bestArea) { bestArea = area; best = n; bf = f; bb = b }
+            }
+            if (d < 40) for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d + 1) }
+        }
+        val wins = windowsOn(display)
+        for (w in wins) w.root?.let { walk(it, 0) }
+        val node = best ?: return "[]"
+        val r = Rect(); node.getBoundsInScreen(r)
+        // 浮层（R1）：不在滚动节点子树里、贴着它上 / 下边且横跨大半宽度的可见节点（顶栏、底部导航）→ 把 Scroll 矩形收窄到它们之间。
+        // 子树里的节点不算浮层；压在中间的小浮层（FAB）留给像素否决。
+        val sub = HashSet<AccessibilityNodeInfo>()
+        fun mark(n: AccessibilityNodeInfo, d: Int) { sub.add(n); if (d < 40) for (i in 0 until n.childCount) n.getChild(i)?.let { mark(it, d + 1) } }
+        mark(node, 0)
+        var top = r.top; var bot = r.bottom
+        fun over(n: AccessibilityNodeInfo, d: Int) {
+            if (n in sub) return
+            if (n.isVisibleToUser) {
+                val q = Rect(); n.getBoundsInScreen(q)
+                if (Rect.intersects(q, r) && q.width() >= r.width() / 2) {
+                    if (q.top <= top + 8 && q.bottom < r.top + r.height() / 3) top = maxOf(top, q.bottom)
+                    if (q.bottom >= bot - 8 && q.top > r.top + r.height() * 2 / 3) bot = minOf(bot, q.top)
+                }
+            }
+            if (d < 40) for (i in 0 until n.childCount) n.getChild(i)?.let { over(it, d + 1) }
+        }
+        for (w in wins) w.root?.let { over(it, 0) }
+        if (bot - top < r.height() / 3) return "[]"
+        return JSONArray(listOf(r.left, top, r.width(), bot - top, if (bb) 1 else 0, if (bf) 1 else 0)).toString()
+    }
+
     /** A11y 的图片节点矩形提案 [[x,y,w,h]…]（rd 要再过像素确认才会走 JPEG）：ImageView 类、没有文本、可见、面积 ≥ minArea。 */
     fun imageRects(display: Int, minArea: Int): JSONArray {
         val out = JSONArray()

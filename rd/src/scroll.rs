@@ -111,11 +111,9 @@ impl ScrollEnc {
                 if top >= lim || bot >= lim { return Step::Veto(if top >= lim { "区域顶部有条带不随内容滚动（吸顶 / 折叠标题）" } else { "区域底部有条带不随内容滚动（底栏 / FAB）" }) }
                 if let Some(e) = self.expect { self.factor = heuristics::learn_factor(self.factor, e, dy); }
                 self.last_motion = Some(now_ms);
-            } else if let Some(e) = self.expect {
-                // 注入了滚动却没动：到头
-                if e < 0 { self.at_top = true } else if e > 0 { self.at_bottom = true }
             }
-            self.head = nh; self.expect = None;
+            // 注入后第一帧可能还没滚（帧比注入先到）：dy=0 时预期留着，等滚了的帧或超时（超时才判到头，见 Encoder::want_move）
+            self.head = nh; if dy != 0 { self.expect = None }
             if dy < 0 { self.at_bottom = false } if dy > 0 { self.at_top = false }
             self.stats.aligned += 1;
         }
