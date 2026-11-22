@@ -1,0 +1,526 @@
+//! 活镜 mm1 查看器（WASM，无 wasm-bindgen）。
+//!
+//! 分工：**协议编解码、帧解码、输入编码、脏矩形统计、0px 自检**都在这里；
+//! 页面里的 JS（`web/hj.js`）只做 I/O：WebSocket 收发、canvas 贴图、指针事件、面板 DOM。
+//!
+//! 与旧版（`viewer/`）的差别：
+//! - **没有合成层调试**：只保留只读的层列表（`hj_debug(0)` → `Res::LayerList`）与 `r` 键的"每帧操作"线框；
+//!   层开关、层导出、层归属全部去掉（协议侧也删了 blob 通道）。
+//! - 导出符号精简（见文件末尾的清单），JS 侧相应变短。
+//! - 字面量编码器多了 `Lit::ZstdXform`（zstd + 可逆变换），握手时要报上去。
+
+use std::cell::RefCell;
+
+use hj_codec::{msg as fmsg, Decoder};
+use hj_proto::wire::{self, stream};
+use hj_proto::*;
+
+/// FRAME_REF 的历史环（含当前画面）。每帧 w×h×4 字节；1080×2400 ≈ 10MB，手机上别开太大。
+const HIST: usize = 4;
+
+/// 返回给 JS 的事件位。
+pub mod flag {
+    pub const FRAME: u32 = 1; // 画面有变化，dirty 可用
+    pub const WELCOME: u32 = 2;
+    pub const OPENED: u32 = 4;
+    pub const APPS: u32 = 8;
+    pub const ERROR: u32 = 16; // status 里是原因
+    pub const CLOSED: u32 = 32; // B 端结束了会话/拒绝
+    pub const LAYERS: u32 = 64; // 只读层列表更新
+    pub const STACK: u32 = 128; // Activity 栈深度变了
+}
+
+struct Viewer {
+    dec: Option<Decoder>,
+    out: Vec<u8>,
+    sid: Sid,
+    rid: Rid,
+    verify: bool,
+    events: Vec<Input>,
+    status: String,
+    apps: String,
+    fid: Fid,
+    hash: u64,
+    frames: u32,
+    resyncing: bool,
+    seen: Fid,
+    /// 层列表：每行 `idx\tname\ton\tpx\trects`。
+    layers: String,
+    stack_depth: u32,
+    stack_top: String,
+    /// 这条连接是不是"要的"（被踢掉 / 会话结束后置 0 → 不再自动重连）。
+    want: bool,
+    /// 长截图的结果：像素（RGBA，每行 w 像素）+ 一份元数据 JSON（tile 地图的内部状态）。
+    shot: Vec<u32>,
+    shot_meta: String,
+}
+
+thread_local! {
+    static V: RefCell<Viewer> = const { RefCell::new(Viewer {
+        dec: None, out: Vec::new(), sid: 0, rid: 0, verify: false, events: Vec::new(),
+        status: String::new(), apps: String::new(), fid: 0, hash: 0, frames: 0,
+        resyncing: false, seen: 0, layers: String::new(), stack_depth: 0, stack_top: String::new(), want: true,
+        shot: Vec::new(), shot_meta: String::new(),
+    }) };
+}
+
+fn with<R>(f: impl FnOnce(&mut Viewer) -> R) -> R {
+    V.with(|v| f(&mut v.borrow_mut()))
+}
+
+/// 返回的指针在 WASM 线性内存里，JS 侧要立刻用完（内存增长会让旧视图失效）。
+fn bytes<'a>(p: *const u8, n: usize) -> &'a [u8] {
+    unsafe { std::slice::from_raw_parts(p, n) }
+}
+
+fn text(p: *const u8, n: usize) -> String {
+    String::from_utf8_lossy(bytes(p, n)).into_owned()
+}
+
+impl Viewer {
+    fn queue(&mut self, tag: u8, body: Vec<u8>) {
+        self.out.extend_from_slice(&(body.len() as u32 + 1).to_le_bytes());
+        self.out.push(tag);
+        self.out.extend_from_slice(&body);
+    }
+
+    fn ctl(&mut self, m: &ClientMsg) {
+        self.queue(stream::CTL, wire::encode(m).unwrap());
+    }
+
+    fn up(&mut self, u: &Up) {
+        self.queue(stream::UP, wire::encode(u).unwrap());
+    }
+
+    fn req(&mut self, req: Req) {
+        self.rid += 1;
+        let rid = self.rid;
+        self.ctl(&ClientMsg::Req { rid, req });
+    }
+
+    /// 每个 JS tick 一次：把攒下的触摸/手势合成一条 `InputFrame`（20B/条，合批更划算）。
+    fn flush_input(&mut self) {
+        if self.events.is_empty() || self.sid == 0 {
+            self.events.clear();
+            return;
+        }
+        let ev = std::mem::take(&mut self.events);
+        let f = InputFrame { sid: self.sid, seen: self.seen, ev };
+        self.up(&Up::Input(f));
+    }
+
+    fn on_server(&mut self, m: ServerMsg) -> u32 {
+        match m {
+            ServerMsg::Welcome(w) => {
+                self.status = format!("已连接 {}（sdk {}）", w.host, w.sdk);
+                flag::WELCOME
+            }
+            ServerMsg::Reject(r) => {
+                self.status = format!("被拒绝：{:?}（B 端版本 {}）", r.reason, r.version);
+                flag::ERROR | flag::CLOSED
+            }
+            ServerMsg::Res { res: Ok(Res::Opened(o)), .. } => {
+                self.sid = o.sid;
+                self.stack_depth = 0;
+                self.stack_top.clear();
+                self.status = format!("会话 {} 已打开 {}x{}", o.sid, o.display.w, o.display.h);
+                flag::OPENED
+            }
+            ServerMsg::Res { res: Ok(Res::Apps(a)), .. } => {
+                self.apps = a.iter().map(|x| x.pkg.as_str()).collect::<Vec<_>>().join("\n");
+                flag::APPS
+            }
+            ServerMsg::Res { res: Ok(Res::LayerList(l)), .. } => {
+                self.layers = l.iter().map(|i| format!("{}\t{}\t{}\t{}\n", i.idx, i.name, i.px, i.rects)).collect();
+                flag::LAYERS
+            }
+            ServerMsg::Res { res: Err(f), .. } => {
+                self.status = format!("请求失败：{:?} {}", f.code, f.msg);
+                flag::ERROR
+            }
+            ServerMsg::Ev(Event::Session { state: SessionState::Ended(_), .. }) => {
+                // 会话被结束（多半是另一个客户端接管了）：不要再自动重连，否则两边互相踢
+                self.want = false;
+                self.status = "会话已结束（可能被另一个客户端接管）".into();
+                flag::CLOSED
+            }
+            ServerMsg::Ev(Event::Stack { depth, top, .. }) => {
+                self.stack_depth = depth as u32;
+                self.stack_top = top;
+                flag::STACK
+            }
+            ServerMsg::Ev(Event::Fault { code, msg, .. }) => {
+                self.status = format!("B 端报告：{code:?} {msg}");
+                flag::ERROR
+            }
+            _ => 0,
+        }
+    }
+
+    fn on_frame(&mut self, b: &[u8]) -> u32 {
+        let Some((fid, flags, epoch, origin, ops)) = fmsg::parse(b) else {
+            self.status = "帧消息过短".into();
+            return flag::ERROR;
+        };
+        let Some(dec) = self.dec.as_mut() else { return 0 };
+        if flags & fmsg::RESET != 0 {
+            dec.reset();
+            self.resyncing = false;
+        } else if self.resyncing {
+            return 0; // 已请求重发：丢掉在途的旧流，等带 RESET 的那条
+        }
+        if let Err(e) = dec.apply_at(epoch, origin, ops) {
+            // 画面与 B 的镜像已经失步：请求整屏重发，在 RESET 到达前忽略后续帧
+            self.status = format!("解码失败（{e}），已请求重发整屏");
+            self.resyncing = true;
+            let sid = self.sid;
+            self.req(Req::Resync { sid, what: Resync::Frame });
+            return flag::ERROR;
+        }
+        let changed = dec.dirty.is_some();
+        let h = if self.verify { Some(dec.hash()) } else { None };
+        self.fid = fid;
+        self.seen = fid;
+        self.frames += 1;
+        if let Some(h) = h {
+            self.hash = h;
+            let sid = self.sid;
+            self.up(&Up::Verify(Verify { sid, fid, hash: h }));
+        }
+        if changed { flag::FRAME } else { 0 }
+    }
+}
+
+// ───────────── 导出给 JS 的 C ABI ─────────────
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_alloc(n: usize) -> *mut u8 {
+    let mut v = Vec::<u8>::with_capacity(n.max(1));
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// # Safety
+/// `p`/`n` 必须是 `hj_alloc(n)` 返回的。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hj_free(p: *const u8, n: usize) {
+    drop(unsafe { Vec::from_raw_parts(p as *mut u8, 0, n.max(1)) });
+}
+
+/// verify=1：每应用一帧就把帧缓冲哈希发给 B 对照（验收用，手机上会多花几毫秒）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_init(verify: u32) {
+    with(|v| {
+        v.verify = verify != 0;
+        v.out.clear();
+    });
+}
+
+/// token 是 32 字节（hj_alloc 的缓冲）。
+///
+/// # Safety
+/// `token` 必须是 `hj_alloc` 出来的、至少 32 字节的缓冲；`name` 指向 `name_len` 字节。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hj_hello(token: *const u8, name: *const u8, name_len: usize) {
+    let mut t = [0u8; 32];
+    t.copy_from_slice(unsafe { std::slice::from_raw_parts(token, 32) });
+    let name = text(name, name_len);
+    with(|v| {
+        v.ctl(&ClientMsg::Hello(Hello {
+            version: VERSION,
+            token: t,
+            name,
+            caps: Caps { video: vec![], lit: vec![Lit::Zstd, Lit::ZstdXform], datagram: false },
+        }))
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_list_apps() {
+    with(|v| v.req(Req::ListApps));
+}
+
+/// 打开会话：虚拟屏 w×h（设备像素，查看器不缩放）。同时建好解码器。
+///
+/// # Safety
+/// `pkg` 指向 `pkg_len` 字节。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hj_open(pkg: *const u8, pkg_len: usize, w: u32, h: u32, dpi: u32, fps: u32) {
+    let pkg = text(pkg, pkg_len);
+    with(|v| {
+        v.dec = Some(Decoder::new(w as usize, h as usize, HIST));
+        v.sid = 0;
+        v.frames = 0;
+        v.resyncing = false;
+        v.req(Req::OpenSession(OpenSession {
+            pkg,
+            user: 0,
+            display: Display { w: w as u16, h: h as u16, dpi: dpi as u16 },
+            fps_cap: fps as u8,
+            resume: None,
+        }));
+    });
+}
+
+/// 处理一条 WS 消息（含通道标签）。返回 `flag::*` 位集。
+///
+/// # Safety
+/// `p` 指向 `n` 字节。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hj_on_message(p: *const u8, n: usize) -> u32 {
+    let b = bytes(p, n);
+    let Some((&tag, body)) = b.split_first() else { return 0 };
+    with(|v| match tag {
+        stream::CTL => match wire::decode::<ServerMsg>(body) {
+            Ok(m) => v.on_server(m),
+            Err(e) => {
+                v.status = format!("控制消息解码失败：{e}");
+                flag::ERROR
+            }
+        },
+        stream::FRAMES => v.on_frame(body),
+        _ => 0,
+    })
+}
+
+/// JS 把一帧贴到 canvas 之后调：回 Shown（B 据此做背压）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_shown(t_ms: u32, decode_us: u32) {
+    with(|v| {
+        if v.sid != 0 {
+            let u = Up::Shown(Shown { sid: v.sid, fid: v.fid, t: t_ms, decode_us });
+            v.up(&u);
+        }
+    });
+}
+
+// ───────────── 输入 ─────────────
+
+/// phase: 0 Down 1 Move 2 Up 3 Cancel
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_touch(phase: u32, id: u32, x: f32, y: f32, pressure: u32, t_ms: u32) {
+    with(|v| {
+        v.events.push(Input::Touch(Touch { id: id as u8, phase: Phase::from_u8(phase), x, y, pressure: pressure as u8, t: t_ms }));
+    });
+}
+
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_wheel(x: f32, y: f32, dx: f32, dy: f32, t_ms: u32) {
+    with(|v| v.events.push(Input::Wheel(Wheel { at: Pt { x, y }, dx, dy, t: t_ms })));
+}
+
+/// kind: 0 Tap(x,y) 1 Swipe(x,y→a,b) 2 Scroll(x,y,dx=a,dy=b,ms) 3 Back
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_gesture(kind: u32, x: f32, y: f32, a: f32, b: f32, ms: u32) {
+    let g = match kind {
+        0 => Gesture::Tap { at: Pt { x, y } },
+        1 => Gesture::Swipe { from: Pt { x, y }, to: Pt { x: a, y: b }, ms: ms.max(50) as u16 },
+        2 => Gesture::Scroll { at: Pt { x, y }, dx: a, dy: b, ms: ms.max(50) as u16 },
+        _ => Gesture::Back,
+    };
+    with(|v| v.events.push(Input::Gesture(g)));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_input_flush() {
+    with(|v| v.flush_input());
+}
+
+// ───────────── 调试（只读） ─────────────
+
+/// 记录每帧执行的操作矩形（`hj_oprects_*`），给 `r` 键线框用。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_trace(on: u32) {
+    with(|v| {
+        if let Some(d) = v.dec.as_mut() {
+            d.set_trace(on != 0);
+        }
+    });
+}
+
+/// 最近一帧的操作矩形：u32 数组 [层,x,y,w,h]…；长度按 u32 个数。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_oprects_ptr() -> *const u32 {
+    with(|v| v.dec.as_ref().map_or(std::ptr::null(), |d| d.ops_trace().as_ptr().cast()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_oprects_len() -> usize {
+    with(|v| v.dec.as_ref().map_or(0, |d| d.ops_trace().len() * 5))
+}
+
+/// 只读层列表（0 = 列表）。旧版的开关/导出/归属都去掉了。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_layer_list() {
+    with(|v| v.req(Req::Debug(DebugCmd::List)));
+}
+
+// ───────────── 读出 ─────────────
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_out_ptr() -> *const u8 {
+    with(|v| v.out.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_out_len() -> usize {
+    with(|v| v.out.len())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_out_clear() {
+    with(|v| v.out.clear());
+}
+
+/// 当前帧缓冲（RGBA8，w×h×4）。每次变化后重新取：内存增长会让旧视图失效。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_fb_ptr() -> *const u8 {
+    with(|v| v.dec.as_ref().map_or(std::ptr::null(), |d| d.fb().as_ptr().cast()))
+}
+
+/// 最近一帧触及的外接矩形：i = 0..4 → x0 y0 x1 y1。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_dirty(i: u32) -> u32 {
+    with(|v| v.dec.as_ref().and_then(|d| d.dirty).map_or(0, |r| r[(i & 3) as usize]))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_fid() -> u32 {
+    with(|v| v.fid)
+}
+
+/// 当前帧缓冲的哈希（高/低 32 位）。不管 verify 开没开都现算，手机上要几毫秒，只在需要时调。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_fb_hash(hi: u32) -> u32 {
+    with(|v| {
+        let h = v.dec.as_ref().map_or(0, |d| d.hash());
+        if hi != 0 { (h >> 32) as u32 } else { h as u32 }
+    })
+}
+
+/// Activity 栈深度（1 = 根页面；0 = 还没收到）。新会话打开时清零。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_stack_depth() -> u32 {
+    with(|v| v.stack_depth)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_stack_top_ptr() -> *const u8 {
+    with(|v| v.stack_top.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_stack_top_len() -> usize {
+    with(|v| v.stack_top.len())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_status_ptr() -> *const u8 {
+    with(|v| v.status.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_status_len() -> usize {
+    with(|v| v.status.len())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_apps_ptr() -> *const u8 {
+    with(|v| v.apps.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_apps_len() -> usize {
+    with(|v| v.apps.len())
+}
+
+// ───────────── 长截图（tile 地图的内部状态） ─────────────
+
+/// 导出长截图：把**内容空间**里的 tile 拼成一张图（RGBA，每行 w 像素）。
+/// 返回 0 = 还没有可导出的内容（没滚动过 / 地图是空的）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_longshot() -> u32 {
+    with(|v| {
+        let Some(dec) = v.dec.as_ref() else { return 0 };
+        let Some((px, lo, hi)) = dec.long_shot() else { return 0 };
+        v.shot = px;
+        let segs: Vec<String> = dec
+            .tile_map()
+            .summary()
+            .iter()
+            .map(|(a, b, id)| {
+                let kind = if *id == u64::MAX { "lit" } else { "strip" };
+                let id = if *id == u64::MAX { "null".to_string() } else { id.to_string() };
+                format!("{{\"lo\":{a},\"hi\":{b},\"kind\":\"{kind}\",\"id\":\"{id}\"}}")
+            })
+            .collect();
+        let gap = dec.long_shot_gap();
+        v.shot_meta = format!(
+            "{{\"w\":{},\"rows\":{},\"lo\":{},\"hi\":{},\"origin\":{},\"gap\":{},\"segments\":[{}]}}",
+            dec.size().0,
+            hi - lo + 1,
+            lo,
+            hi,
+            dec.origin(),
+            gap,
+            segs.join(",")
+        );
+        1
+    })
+}
+
+/// 长截图的像素（RGBA8，每行 w 像素）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_shot_ptr() -> *const u8 {
+    with(|v| v.shot.as_ptr().cast())
+}
+
+/// 长截图的行数。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_shot_rows() -> usize {
+    with(|v| {
+        let w = v.dec.as_ref().map_or(0, |d| d.size().0);
+        if w == 0 { 0 } else { v.shot.len() / w }
+    })
+}
+
+/// 长截图的宽度。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_shot_w() -> u32 {
+    with(|v| v.dec.as_ref().map_or(0, |d| d.size().0 as u32))
+}
+
+/// 长截图的元数据（tile 地图的内部状态，JSON）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_shot_meta_ptr() -> *const u8 {
+    with(|v| v.shot_meta.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_shot_meta_len() -> usize {
+    with(|v| v.shot_meta.len())
+}
+
+/// 当前的内容原点（屏幕第 0 行 = 内容第几行）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_origin() -> i64 {
+    with(|v| v.dec.as_ref().map_or(0, |d| d.origin()))
+}
+
+/// 这条连接是不是"要的"（0 = 被踢掉/会话结束 → JS 不再自动重连）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_want() -> u32 {
+    with(|v| v.want as u32)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_layers_ptr() -> *const u8 {
+    with(|v| v.layers.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_layers_len() -> usize {
+    with(|v| v.layers.len())
+}
