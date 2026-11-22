@@ -11,6 +11,7 @@
 5. 每加一个工具或入口，就把它的 oneliner 补进 `./README`。
 6. 从 M2 起，每个里程碑结束时跑一次 bench，把报表目录写进提交说明。
 7. `old/`、`old-ov/` 只是经验参考，不要照搬它的结构（它是“整屏对上一帧”的模型）。`cmp-scp/` 是对比用的 scrcpy 中继，不要改。
+8. 编译与运行产物不要落在仓库里：`target/`、`host-adb/out/`、`host-net/out/`、`viewer/dist/`、`bench/out/`、`e2e/out/` 一律软链到 `/tmp/huoj/` 下（例：`mkdir -p /tmp/huoj/target && ln -s /tmp/huoj/target target`，其余同理；父目录存在后再接）。构建前确认链接目标存在，`/tmp` 清空后重建；仓库内不保留构建产物。
 
 不要做的事：
 
