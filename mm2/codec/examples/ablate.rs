@@ -103,6 +103,7 @@ fn run_all(frames: &[Frames], cases: &[(String, (bool, usize, bool, bool, i32))]
     let mut decs: Vec<Option<Decoder>> = (0..cases.len()).map(|_| None).collect();
     let mut cur_app = String::new();
     let mut clock = 0u64;
+    let step = step_ms();
     for f in frames {
         if f.app != cur_app {
             cur_app = f.app.clone();
@@ -111,7 +112,7 @@ fn run_all(frames: &[Frames], cases: &[(String, (bool, usize, bool, bool, i32))]
                 decs[i] = Some(Decoder::new(f.w, f.h, 4));
             }
         }
-        clock += std::env::var("HJ_STEP_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(33);
+        clock += step;
         let (_, _, px) = load(&f.path);
         for (i, _) in cases.iter().enumerate() {
             let o = &mut outs[i];
@@ -183,8 +184,19 @@ fn cfg(motion: bool, pool_bytes: usize, canvas: bool, edge_copy: bool, zstd_leve
     }
 }
 
+/// 模拟时钟间隔（ms）：`--clock-ms N`，其次环境变量 `HJ_STEP_MS`，默认 33。
+/// 池 / 整页登记的结论必须用 ≥ 200 的间隔（doc/60-bench-e2e §2）。
+fn step_ms() -> u64 {
+    let v: Vec<String> = std::env::args().collect();
+    v.iter().position(|s| s == "--clock-ms").and_then(|i| v.get(i + 1)).cloned().or_else(|| std::env::var("HJ_STEP_MS").ok()).and_then(|v| v.parse().ok()).unwrap_or(33)
+}
+
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect();
+    let mut a: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(i) = a.iter().position(|s| s == "--clock-ms") {
+        a.drain(i..(i + 2).min(a.len()));
+    }
+    println!("模拟时钟 {} ms/帧", step_ms());
     let root = a.first().filter(|s| !s.starts_with("--")).cloned().unwrap_or("/tmp/corpus".into());
     let frames = corpus(&root);
     let png: usize = frames.iter().map(|f| f.png_bytes).sum();
