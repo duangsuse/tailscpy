@@ -100,6 +100,25 @@ export const installAuto = (app) => {
           steps.push(await app.step(`fling-${nm}-${i}`, flick(app.W / 2, app.H * y0, app.H * y1), 5000));
         }
       }
+    } else if (kind === 'drag3s') {
+      // 持续拖动 3 s（触摸点沿三角波来回，每 8 ms 一个 move）：量拖动期间页面收到的帧率（doc/70-tasks N0.6 的 fps）
+      const x = app.W / 2, ya = app.H * 0.75, yb = app.H * 0.35, T = 3000, per = 1500;
+      let fr = 0, ms = 0;
+      const st = await app.step('drag3s', async () => {
+        const f0 = app.rx.frames, t0 = performance.now();
+        app.touch(0, 0, x, ya, 1, t0); app.x.hj_input_flush(); app.drain();
+        for (;;) {
+          await sleep(8);
+          const el = performance.now() - t0;
+          if (el >= T) break;
+          const ph = (el % per) / per, k = ph < 0.5 ? ph * 2 : 2 - ph * 2;
+          app.touch(1, 0, x, ya + (yb - ya) * k, 1, performance.now()); app.x.hj_input_flush(); app.drain();
+        }
+        app.touch(2, 0, x, ya, 0, performance.now()); app.x.hj_input_flush(); app.drain();
+        fr = app.rx.frames - f0; ms = performance.now() - t0;
+      }, 3000);
+      st.fps = +(fr * 1000 / ms).toFixed(1); st.drag_ms = Math.round(ms); st.drag_frames = fr;
+      steps.push(st);
     } else if (kind === 'calc') {
       for (const r of [0.678, 0.755, 0.833, 0.911]) {
         for (const c of [0.32, 0.5, 0.67, 0.83]) steps.push(await app.step(`tap(${c},${r})`, app.tap(app.W * c, app.H * r)));

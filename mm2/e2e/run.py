@@ -9,7 +9,7 @@
 import argparse, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--app", default="com.miui.calculator"); ap.add_argument("--auto", default="calc", choices=["calc", "scroll", "fling", "wheel", "back", "canvas"])   # mm1 查看器支持的脚本
+ap.add_argument("--app", default="com.miui.calculator"); ap.add_argument("--auto", default="calc", choices=["calc", "scroll", "fling", "wheel", "back", "canvas", "drag3s"])   # mm1 查看器支持的脚本
 ap.add_argument("--port", type=int, default=int(os.environ.get("MM2_PORT", "8200"))); ap.add_argument("--phone", default="")
 ap.add_argument("--w", type=int, default=540); ap.add_argument("--h", type=int, default=1200); ap.add_argument("--dpi", type=int, default=240)
 ap.add_argument("--serial", default=""); ap.add_argument("--fps", type=int, default=0); ap.add_argument("--no-verify", action="store_true"); ap.add_argument("--timeout", type=int, default=120); ap.add_argument("--hold", type=int, default=0, help="报告后保持会话 N 秒（便于另开终端 screencap 对照）")
@@ -50,6 +50,8 @@ print(f"== {r['app']} {r['w']}x{r['h']}  {a.auto}  UA …{r['ua'][-60:]}")
 print(f"{'步骤':28} {'首帧延迟ms':>10} {'帧数':>5} {'KB':>8} {'总ms':>6}")
 for st in r["steps"]:
     print(f"{st['name']:28} {str(st.get('lat_ms','')):>10} {st.get('frames',''):>5} {st.get('kbytes',''):>8} {st.get('total_ms',''):>6}")
+for st in r["steps"]:
+    if "fps" in st: print(f"持续拖动 {st['drag_ms']} ms：页面收到 {st['drag_frames']} 帧 → fps = {st['fps']}")
 lat = sorted(x["lat_ms"] for x in r["steps"] if x.get("lat_ms") is not None); miss = [x["name"] for x in r["steps"] if "lat_ms" in x and x["lat_ms"] is None]
 if lat: print(f"触摸→首个变化帧: 中位 {lat[len(lat)//2]} ms  p90 {lat[int(len(lat)*.9)]} ms  最大 {lat[-1]} ms  （{len(lat)} 步）")
 if miss: print("!! 超时没有画面变化的步骤:", miss)

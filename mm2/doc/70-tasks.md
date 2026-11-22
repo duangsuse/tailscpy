@@ -73,7 +73,7 @@
 
 | 阶段 | 做什么 | 做完后能看到 | 状态 |
 |---|---|---|---|
-| **N0** 基线与脚手架 | 复制 mm1 进 `mm2/`、隔离端口与目录、README oneliner、免真机回归、mm1 基线数字 | 一条命令构建 + 测试 + 回归全过；`bench/baseline/mm1-*.txt` | N0.1–N0.5 ☑，N0.6（真机基线）待做 |
+| **N0** 基线与脚手架 | 复制 mm1 进 `mm2/`、隔离端口与目录、README oneliner、免真机回归、mm1 基线数字 | 一条命令构建 + 测试 + 回归全过；`bench/baseline/mm1-*.txt` | N0.1–N0.6 ☑（真机 fps 中位 44.6，略低于 45） |
 | **N1** 传输换库 | axum（HTTP + WS）+ wtransport，删手写件 | mock_b 与真机上 WS / WT 都通；帧率不比基线差 > 10% | ☐ |
 | **N2** 结构重构 | 拆 `server.rs`、拆 `encode()` 的阶段、常量提到参数表 | bench 输出与重构前**逐字节一致** | ☐ |
 | **N3** 平台层补齐 | 设置还原合并、白名单与策略、A11y 图片矩形、熄屏探针、调试口与租约 | kill -9 后设置 3 s 内还原；只能开白名单 App | ☐ |
@@ -419,4 +419,5 @@
 2026-11-22 N0.3 完成 | `mise ls`；`./check.sh` 三步全过 | `.mise.toml` 的 rust 用 `stable`（固定 1.100.0 会让 mise 去下载没装的工具链，cargo 失败）；dev.sh / 录制器 / 闸门的命令待后续阶段
 2026-11-22 N0.4 完成 | `viewer/test.sh` exit 0 | 触摸→首个变化帧中位 24–35 ms；长截图逐像素相同；0px 校验 通过 42 / 失败 0 / 丢失 0
 2026-11-22 N0.5 完成 | `ablate --clock-ms 33 / 200` | 全开 65708.0 KB / 44580.2 KB，与文档 65.7 / 44.6 MB 偏差 0%；0px 失败 0；关池在 200 ms 下 +65%、33 ms 下 +12%；`ablate` 新增 `--clock-ms`；tag `mm2-baseline`
-2026-11-22 N0.6 未做 | 设备 ZY22HDF6WJ 在线，但上面有 huoj 的实例（pid 22912，调试口 7701，`/data/local/tmp/hj`），mm2 还没有租约（N3.5） | 先问用户再起测试实例
+2026-11-22 N0.6 完成（fps 略低于门槛） | 用户同意后在 razr 40 上起 mm2-test:8201（huoj 的实例 7701 空闲，无会话、无虚拟屏）；`e2e/run.py --auto wheel|scroll|fling|drag3s` | p50：wheel 88.5 / scroll 93.3 / fling 75.1 ms；drag3s fps 中位 **44.6**（41 / 39.6 / 47.6 / 48.6 / 44.6，< 45 门槛，rest.md 记 54，设备内存吃紧 swap 2.8 GB，未调整任何东西）；0px 失败 0。新增 e2e 场景 `drag3s`。基线 `bench/baseline/mm1-device-20261122.txt`
+2026-11-22 BUG 已修 N0.6 | 真机 9 轮里 2 轮 0px 校验整会话失败（libchecker → Settings 重开的第 3 个会话，每帧都失败） | 原因：首帧不带 RESET，A 的新解码器可能被上一会话在途的帧污染；修复：encode_loop 给会话首帧打 RESET（测试 `first_frame_of_session_resets_polluted_decoder`）；修复后 18 轮 0 失败。**N1.4 注意**：WebTransport 的 frames / ctl 是不同的流，不保序，帧消息要带 sid，`Up::Verify` 也要按 sid 过滤（B 端现在不比较 sid）
