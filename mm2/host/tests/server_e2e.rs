@@ -312,6 +312,52 @@ fn feed(c: &mut Client, srv: &Server, dec: &mut Decoder, sid: Sid, f: &[u32]) {
     c.up(&Up::Verify(Verify { sid, fid, hash: dec.hash() }));
 }
 
+/// 会话首帧必须带 RESET：上一个会话在途的帧可能晚于 hj_open 才被 A 应用，把旧画面留在新解码器里；
+/// B 的编码器从全黑起步、只发变化的行，黑色行不会被重发——没有 RESET 旧像素就一直留着（真机 0px 校验整会话失败）。
+#[test]
+fn first_frame_of_session_resets_polluted_decoder() {
+    let port = 18747;
+    let srv = start(port);
+    let mut c = Client::connect(port);
+    let (sid, kt) = open(&mut c, &srv);
+    // A 的解码器被“上一个会话的残留帧”污染：先应用另一个编码器编出的整屏画面
+    let mut dec = Decoder::new(W, H, 4);
+    let mut other = hj_codec::Encoder::new(W, H, hj_codec::Config::default());
+    dec.apply(&other.encode(screen(3)).0.unwrap().ops).unwrap();
+    // 新会话的画面：只有最上面 20 行不是黑的，其余全黑（B 的首帧只会发这 20 行）
+    let mut f = vec![0xFF00_0000u32; W * H];
+    f[..W * 20].fill(0xFFFF_FFFF);
+    submit(&srv, &f, 0);
+    let (_, b) = loop {
+        let m = c.recv();
+        if m.0 == wire::stream::FRAMES {
+            break m;
+        }
+    };
+    let (fid, flags, _epoch, _origin, ops) = fmsg::parse(&b).unwrap();
+    assert!(flags & fmsg::RESET != 0, "会话首帧没有 RESET");
+    dec.reset();
+    dec.apply(ops).unwrap();
+    assert!(dec.fb() == &f[..], "RESET 之后画面应当等于 B 的画面");
+    c.up(&Up::Shown(Shown { sid, fid, t: 0, decode_us: 1 }));
+    // 第二帧不再带 RESET
+    let mut f2 = f.clone();
+    f2[W * 40..W * 60].fill(0xFF12_3456);
+    submit(&srv, &f2, 0);
+    let (_, b) = loop {
+        let m = c.recv();
+        if m.0 == wire::stream::FRAMES {
+            break m;
+        }
+    };
+    let (_, flags, _, _, ops) = fmsg::parse(&b).unwrap();
+    assert!(flags & fmsg::RESET == 0, "第二帧不该带 RESET");
+    dec.apply(ops).unwrap();
+    assert!(dec.fb() == &f2[..]);
+    drop(c);
+    kt.join().unwrap();
+}
+
 fn debug(c: &mut Client, rid: u32, d: DebugCmd) {
     c.ctl(&ClientMsg::Req { rid, req: Req::Debug(d) });
 }

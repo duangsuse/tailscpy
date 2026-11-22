@@ -1271,6 +1271,10 @@ fn encode_loop(srv: &Arc<Server>, conn: &Arc<Conn>, s: &Arc<Session>) {
     p.apply_tune();
     let (mut spare, mut last_seq) = (Vec::new(), 0u64);
     let t_base = Instant::now();
+    // 会话的第一条有内容的帧带 RESET：B 的编码器从全黑起步，A 必须也从全黑起步。
+    // A 的 hj_open 虽然新建了解码器，但上一个会话在途的帧可能晚于 hj_open 才被应用，把旧画面留在新解码器里
+    // （首帧只发变化的行，黑色行不发，旧像素就永远留着：真机上表现为整个会话每帧 0px 校验失败）。
+    let mut first = true;
     while !s.stop.load(Acquire) {
         // 1. 背压：A 还没确认的帧太多就等
         {
@@ -1305,7 +1309,10 @@ fn encode_loop(srv: &Arc<Server>, conn: &Arc<Conn>, s: &Arc<Session>) {
         p.enc.set_depth(s.depth.load(Acquire), s.depth_in.load(Acquire));
         let (e, rec) = p.enc.encode(std::mem::take(&mut spare));
         spare = rec.unwrap_or_default();
-        let ok = p.send(e, 0, at, t_enc);
+        // None（画面还是全黑，没有任何要发的）不消耗“首帧”：空的 RESET 帧哈希是 0，会让 A 的校验误报
+        let flags = if first && e.is_some() { fmsg::RESET } else { 0 };
+        first &= e.is_none();
+        let ok = p.send(e, flags, at, t_enc);
         p.fm = FrameMarks::default();
         if !ok {
             break;
