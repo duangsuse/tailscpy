@@ -39,10 +39,10 @@ export class Host {
    * 取驱动租约（独占防冲突，见 host-adb/src/Debug.kt）：租约绑在这条连接上，断开即释放。
    * 自动化工具不抢（force=false）：别人在驱动时等 waitMs，仍不行就抛错；人工录制器用 force=true 接管。
    */
-  async lease(owner, { force = false, waitMs = +(process.env.HJ_LEASE_WAIT_MS ?? 0) } = {}) {
+  async lease(owner, { force = false, idleMs = 0, waitMs = +(process.env.HJ_LEASE_WAIT_MS ?? 0) } = {}) {
     const t0 = Date.now()
     for (let said = false; ; ) {
-      const r = await this.call({ cmd: 'lease', owner, force })
+      const r = await this.call({ cmd: 'lease', owner, force, idle_ms: idleMs })
       if (r.ok) return r
       if (!r.busy || Date.now() - t0 >= waitMs) throw new Error(`${r.err}（${Math.round((r.lease?.sinceMs ?? 0) / 1000)}s）。等它结束，或设 HJ_LEASE_WAIT_MS 排队等待`)
       if (!said) { console.error(`… ${r.err}，排队等待（最多 ${Math.round(waitMs / 1000)}s）`); said = true }

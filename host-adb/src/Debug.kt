@@ -45,8 +45,9 @@ class Debug(private val port: Int, private val pf: Platform, private val a11y: A
      * 驱动租约（独占防冲突）：同一时刻只有一个客户端能驱动会话（open / 注入 / 录制…），只读命令（帧、树、栈、状态）谁都能发。
      * 租约绑在连接上，断开即释放。没人持有时，未持租约的驱动命令照常执行（hc.mjs 手工调试）；有人持有时其他连接的驱动命令
      * 直接返回 busy。`lease force=true` 抢占（人工录制器用：人优先），被抢的一方下一条驱动命令收到 `lost`。
+     * `idle_ms`：持有者这么久没发驱动命令，租约视为闲置，别人不带 force 也能接管（录制器开着不操作时不挡自动化）。
      */
-    class Conn(val id: Int) { var owner: String? = null }
+    class Conn(val id: Int) { var owner: String? = null; var idleMs = 0L; var last = 0L }
     private var connSeq = 0
     @Volatile private var holder: Conn? = null
     @Volatile private var holderSince = 0L
@@ -54,16 +55,19 @@ class Debug(private val port: Int, private val pf: Platform, private val a11y: A
     private val DRIVE = setOf("open", "close", "quit", "tap", "long", "swipe", "path", "touch", "wheel", "back", "key", "text",
         "clipset", "scroll_to", "rec_start", "rec_stop", "base", "step", "mark")
 
-    private fun leaseInfo() = holder?.let { JSONObject().put("owner", it.owner).put("conn", it.id).put("sinceMs", System.currentTimeMillis() - holderSince) }
+    private fun leaseInfo() = holder?.let { val now = System.currentTimeMillis()
+        JSONObject().put("owner", it.owner).put("conn", it.id).put("sinceMs", now - holderSince).put("idleMs", now - it.last).put("idleLimitMs", it.idleMs) }
+    private fun idle(h: Conn) = h.idleMs > 0 && System.currentTimeMillis() - h.last > h.idleMs
 
     /** 返回 null = 放行；否则是要回给客户端的错误。 */
     @Synchronized private fun gate(c: Conn, cmd: String, r: JSONObject): JSONObject? {
         when (cmd) {
             "lease" -> {
                 val h = holder
-                if (h != null && h !== c && !r.optBoolean("force")) return err("busy: 会话正被 ${h.owner} 驱动").put("busy", true).put("lease", leaseInfo())
+                if (h != null && h !== c && !r.optBoolean("force") && !idle(h)) return err("busy: 会话正被 ${h.owner} 驱动").put("busy", true).put("lease", leaseInfo())
                 if (h != null && h !== c) { lostBy[h.id] = r.optString("owner", "?"); log("租约被 ${r.optString("owner")} 抢占（原 ${h.owner}）") }
-                c.owner = r.optString("owner", "conn${c.id}"); holder = c; holderSince = System.currentTimeMillis(); lostBy.remove(c.id)
+                c.owner = r.optString("owner", "conn${c.id}"); c.idleMs = r.optLong("idle_ms", 0); c.last = System.currentTimeMillis()
+                holder = c; holderSince = c.last; lostBy.remove(c.id)
                 return ok().put("lease", leaseInfo())
             }
             "release" -> { if (holder === c) holder = null; return ok() }
@@ -73,6 +77,7 @@ class Debug(private val port: Int, private val pf: Platform, private val a11y: A
         lostBy.remove(c.id)?.let { return err("lost: 租约已被 $it 接管").put("busy", true).put("lost", true).put("lease", leaseInfo()) }
         val h = holder
         if (h != null && h !== c) return err("busy: 会话正被 ${h.owner} 驱动").put("busy", true).put("lease", leaseInfo())
+        if (h === c) c.last = System.currentTimeMillis()
         return null
     }
     @Synchronized private fun dropConn(c: Conn) { if (holder === c) { holder = null; log("租约释放（${c.owner} 断开）") }; lostBy.remove(c.id) }

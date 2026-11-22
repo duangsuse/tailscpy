@@ -19,10 +19,15 @@ for (const f of fs.readdirSync(doc).filter(x => /^probe-.*\.json$/.test(x))) {
   L.push(row('P6 栈回调', '未测回调；M0 全程用 `dumpsys` 查询（几十 ms，按需调用）', '未判定', '用查询'))
   if (j.p7) L.push(row('P7 熄屏', (j.p7.note || '') + ' ' + (j.p7.power || ''), j.p7.verdict, j.p7.fallback))
   if (j.p8) L.push(row('P8 设置还原（含看门狗）', `kill -9 后 ${j.p8.restoredAfterMs} ms 内四项设置回到原值（含 adb 往返）；原值 ${JSON.stringify(j.p8.orig)}`, j.p8.verdict, '—'))
+  if (j.jpeg_rd) L.push(row('JPEG 编码速度（rd，B 上）', j.jpeg_rd.results.map(v => `q${v.q}: ${v.msPerMP} ms/MP（${v.bytes} B）`).join('；') + '。' + j.jpeg_rd.note, '已量', '用于定 `ahead_margin_ms` 与分片参数（实际编码用 rd 这一路）'))
   if (j.jpeg) L.push(row('JPEG 编码速度（B）', Object.entries(j.jpeg.results).map(([k, v]) => `${k}: ${v.msPerMP} ms/MP（${v.bytes} B）`).join('；') + '。' + j.jpeg.note, '已量', '用于定 `ahead_margin_ms` 与分片参数'))
   if (j.p1) {
-    L.push('', '## P1 明细', '', '| App | 容器 | F_eff（像素/格） | 公式 (N+0.5)/F_eff 的 1/5/37/120/333 像素 | 结论 | 到边 | 远跳 |', '| --- | --- | --- | --- | --- | --- | --- |')
-    for (const x of j.p1) L.push(`| ${x.pkg} | ${x.container || '—'} | ${x.calibration?.F_eff ?? '—'} | ${x.trials ? x.trials.map(t => t.dy).join(' / ') : '—'} | ${x.verdict || x.error} | ${x.edge ? x.edge.bounce : '—'} | ${x.scrollToPosition ? `${x.scrollToPosition.msg}；可见 rows ${x.scrollToPosition.visibleRows}（目标 ${x.scrollToPosition.target}）` : '—'} |`)
+    L.push('', '## P1 明细', '', '| App | 容器 | F_eff（像素/格） | 公式 (N+0.5)/F_eff 的 1/5/37/120/333 像素 | 结论 | 到边 | 远跳 | 右缘滚动条 sb_w / 滑块 L |', '| --- | --- | --- | --- | --- | --- | --- | --- |')
+    for (const x of j.p1) L.push(`| ${x.pkg} | ${x.container || '—'} | ${x.calibration?.F_eff ?? '—'} | ${x.trials ? x.trials.map(t => t.dy).join(' / ') : '—'} | ${x.verdict || x.error} | ${x.edge ? x.edge.bounce : '—'} | ${x.scrollToPosition ? `${x.scrollToPosition.msg}；可见 rows ${x.scrollToPosition.visibleRows}（目标 ${x.scrollToPosition.target}）` : '—'} | ${x.scrollbar?.sb_w ? `${x.scrollbar.sb_w} px / ${x.scrollbar.L} px（x≥${x.scrollbar.x0}）` : x.scrollbar ? '未测到' : '—'} |`)
+    const sb = j.p1.filter(x => x.scrollbar?.sb_w)
+    if (sb.length) L.push('', `滚动条实测：sb_w 最大 ${Math.max(...sb.map(x => x.scrollbar.sb_w))} px（回填参数 \`sb_w\`），滑块 L 最大 ${Math.max(...sb.map(x => x.scrollbar.L))} px（内容只比视口略高时滑块接近整屏高，L 只作步长先验，用不一致行长度自标定，见 GOAL §7 第 12 条）。“未测到”= 滚完 150 ms 时没画滑块、或窄带外内容仍在变。`)
+    const off = j.p1.filter(x => x.trials && x.trials.every(t => t.dy === t.N - 1))
+    if (off.length) L.push('', `${off.map(x => x.pkg).join('、')}：每次位移都恰好是 N−1（系统性偏 1 px，不是随机误差）。按 (N+1.5)/F_eff 注入可能精确，留给 M2 的 heuristics.rs 按容器标定，M0 结论仍为“近似”。`)
   }
   fs.writeFileSync(path.join(doc, f.replace(/\.json$/, '.md')), L.join('\n') + '\n'); console.log('写', f.replace(/\.json$/, '.md'))
 }

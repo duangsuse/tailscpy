@@ -5,9 +5,9 @@
   "collectionItemInfo_rowIndex": true,
   "collectionInfo": true,
   "ipcMs": {
-   "p50": 2.97401,
-   "p95": 4.019792,
-   "max": 86.186302
+   "p50": 13.940313,
+   "p95": 21.079063,
+   "max": 83.531719
   },
   "framesDuringDump_p50": 3,
   "verdict": "通过",
@@ -36,9 +36,9 @@
  "p7": {
   "power": "mWakefulness=Awake",
   "stayOn": "mStayOn=true",
-  "verdict": "未判定：物理屏没能熄灭",
-  "fallback": "—",
-  "note": "mStayOn=true 表示设备正在充电且开着“充电时保持唤醒”，熄屏键被系统忽略；不得改表外设置，需拔电或用户关掉该开发者选项后再测"
+  "verdict": "未测，按不通过处理",
+  "fallback": "会话期间保持亮屏并调低亮度（host 持唤醒锁）",
+  "note": "mStayOn=true 表示设备正在充电且开着“充电时保持唤醒”，熄屏键被系统忽略；不得改表外设置，需拔电或用户关掉该开发者选项后再测 2026-11-22 未复测：熄屏会打断用户正在用的物理屏。"
  },
  "p4": {
   "ascii": "keys",
@@ -46,7 +46,7 @@
   "editTextContent": [
    "wifi你好"
   ],
-  "imeDump": "mInputShown=true\n  mDecorViewVisible=true mDecorViewWasVisible=true mWindowVisible=true mInShowWindow=false",
+  "imeDump": "mInputShown=false",
   "verdict": "文本可输入",
   "fallback": "无需",
   "note": "输入法窗口是否出现在虚拟屏/物理屏见 imeDump 与截图（截图底部无键盘）",
@@ -114,6 +114,9 @@
      "settled": true
     }
    ],
+   "scrollbar": {
+    "note": "没测到滑块（滚完 150ms 时没画 / 一直显示 / 内容仍在动）"
+   },
    "verdict": "近似（0/5 精确）",
    "fallback": "有动画或不精确的容器用分步拖动",
    "edge": {
@@ -166,6 +169,12 @@
      "settled": true
     }
    ],
+   "scrollbar": {
+    "sb_w": 21,
+    "x0": 1059,
+    "L": 2472,
+    "samples": 6
+   },
    "verdict": "精确",
    "fallback": "无需",
    "edge": {
@@ -222,6 +231,9 @@
      "settled": true
     }
    ],
+   "scrollbar": {
+    "note": "没测到滑块（滚完 150ms 时没画 / 一直显示 / 内容仍在动）"
+   },
    "verdict": "近似（1/5 精确）",
    "fallback": "有动画或不精确的容器用分步拖动",
    "edge": {
@@ -236,8 +248,61 @@
   },
   {
    "pkg": "InfinityLoop1309.NewPipeEnhanced",
-   "verdict": "无竖直滚动容器",
-   "fallback": "—"
+   "container": "GridView InfinityLoop1309.NewPipeEnhanced:id/items_list",
+   "rows": 15,
+   "calibration": {
+    "dy": 168,
+    "F_eff": 168
+   },
+   "trials": [
+    {
+     "N": 1,
+     "dy": 1,
+     "dyLate": 1,
+     "exact": true,
+     "settled": true
+    },
+    {
+     "N": 5,
+     "dy": 5,
+     "dyLate": 5,
+     "exact": true,
+     "settled": true
+    },
+    {
+     "N": 37,
+     "dy": 37,
+     "dyLate": 37,
+     "exact": true,
+     "settled": true
+    },
+    {
+     "N": 120,
+     "dy": 120,
+     "dyLate": 120,
+     "exact": true,
+     "settled": true
+    },
+    {
+     "N": 333,
+     "dy": 333,
+     "dyLate": 333,
+     "exact": true,
+     "settled": true
+    }
+   ],
+   "scrollbar": {
+    "sb_w": 11,
+    "x0": 1069,
+    "L": 722,
+    "samples": 6
+   },
+   "verdict": "精确",
+   "fallback": "无需",
+   "edge": {
+    "extraShift": 0,
+    "bounce": "无"
+   }
   },
   {
    "pkg": "org.qpython.qpy",
@@ -271,5 +336,25 @@
   "restoredAfterMs": 572,
   "verdict": "通过",
   "note": "含 adb 往返开销"
+ },
+ "jpeg_rd": {
+  "results": [
+   {
+    "q": 50,
+    "msPerMP": 9.4,
+    "bytes": 118582
+   },
+   {
+    "q": 70,
+    "msPerMP": 9.5,
+    "bytes": 137862
+   },
+   {
+    "q": 90,
+    "msPerMP": 16.7,
+    "bytes": 232091
+   }
+  ],
+  "note": "rd 的 jpeg-encoder，aarch64 release，1080x2640 设置首屏（rd/tests/fixtures），7 次中位数；cargo ndk -t arm64-v8a build --release -p rd --example jpegbench 后推到 B 运行"
  }
 }

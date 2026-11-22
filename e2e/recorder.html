@@ -128,7 +128,10 @@ async function restore() {
     for (const s of st.rec.steps) show(s, true)
     history.replaceState(null, '', '#' + encodeURIComponent(st.rec.pkg)); $('save').disabled = false
     status(`录制中：${st.rec.pkg}（刷新后已恢复 ${st.rec.steps.length} 步）`, 'ok')
-  } else if (want && [...$('app').options].some(o => o.value === want)) { $('app').value = want; openApp() }
+  } else if (want && [...$('app').options].some(o => o.value === want)) {
+    // 不自动重开：刷新 / 旁观时重开会抢走别人（场景 runner、探针）正在驱动的会话。要人点一下
+    status(`上次录的是 ${want}，没有草稿`, '', [`重新打开 ${want}`, () => { $('app').value = want; openApp() }])
+  }
 }
 addEventListener('hashchange', () => { const w = decodeURIComponent(location.hash.slice(1)); if (w && w !== $('app').value && !busy && [...$('app').options].some(o => o.value === w)) { $('app').value = w; openApp() } })
 $('save').onclick = async () => {

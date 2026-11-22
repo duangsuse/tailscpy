@@ -38,6 +38,24 @@ const openApp = async pkg => {
 }
 
 // ── P1 滚轮注入与远跳 ──
+/** 右缘 band 列内两帧的差异外接框（像素差 > 24 才算）。没有差异返回 null。 */
+function thumbBox(a, b, band = 64) {
+  let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1
+  for (let y = 0; y < a.h; y++) for (let x = a.w - band; x < a.w; x++) {
+    const o = (y * a.w + x) * 4
+    if (Math.abs(a.data[o] - b.data[o]) + Math.abs(a.data[o + 1] - b.data[o + 1]) + Math.abs(a.data[o + 2] - b.data[o + 2]) > 24) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+    }
+  }
+  if (x1 < 0) return null
+  // 窄带以外也变了 = 内容还在加载 / 动，不是滑块淡出：这个样本不算
+  for (let y = 0; y < a.h; y += 2) for (let x = 0; x < a.w - band; x += 2) {
+    const o = (y * a.w + x) * 4
+    if (Math.abs(a.data[o] - b.data[o]) + Math.abs(a.data[o + 1] - b.data[o + 1]) + Math.abs(a.data[o + 2] - b.data[o + 2]) > 24) return null
+  }
+  return { x0, w: a.w - x0, h: y1 - y0 + 1, y0 }
+}
+
 async function p1(pkg) {
   const o = await openApp(pkg); if (!o.ok) return { pkg, error: o.err }
   const c = await scrollable(); if (!c) return { pkg, verdict: '无竖直滚动容器', fallback: '—' }
@@ -49,19 +67,23 @@ async function p1(pkg) {
     await sleep(150)
     const b = await shot(); await sleep(1200); const b2 = await shot()
     const s1 = estimateShift(a, b), s2 = estimateShift(a, b2)
-    return { dy: s1.dy, dyLate: s2.dy, votes: s1.votes }
+    return { dy: s1.dy, dyLate: s2.dy, votes: s1.votes, sb: s1.dy === s2.dy ? thumbBox(b, b2) : null }
   }
   const cal = await wheel(-1)
   if (Math.abs(cal.dy) < 2) { res.verdict = '不支持滚轮（v=-1 无位移）'; res.fallback = '分步拖动'; return res }
   const F = Math.abs(cal.dy) / 1
   res.calibration = { dy: cal.dy, F_eff: F }
   // 验证精确公式：注入 N 像素 → v = -(N+0.5)/F_eff，实际位移应 = N
-  const trials = []
+  const trials = [], trialsRaw = []
   for (const N of [1, 5, 37, 120, 333]) {
-    const r = await wheel(-(N + 0.5) / F)
+    const r = await wheel(-(N + 0.5) / F); trialsRaw.push(r)
     trials.push({ N, dy: r.dy, dyLate: r.dyLate, exact: r.dy === N, settled: r.dy === r.dyLate })
   }
   res.trials = trials
+  // 右缘滚动条：刚滚完（150ms）画着滑块，1.35s 后已淡出；两帧内容没动时，右缘窄带里的差异就是滑块（GOAL §7 第 12 条）
+  const sbs = [cal, ...trialsRaw].map(t => t.sb).filter(Boolean)
+  if (sbs.length) res.scrollbar = { sb_w: Math.max(...sbs.map(b => b.w)), x0: Math.min(...sbs.map(b => b.x0)), L: Math.max(...sbs.map(b => b.h)), samples: sbs.length }
+  else res.scrollbar = { note: '没测到滑块（滚完 150ms 时没画 / 一直显示 / 内容仍在动）' }
   const exact = trials.filter(t => t.exact).length, still = trials.every(t => t.settled)
   res.verdict = exact === trials.length ? (still ? '精确' : '精确位移但之后仍有移动(惯性/动画)') : still ? `近似（${exact}/${trials.length} 精确）` : '有动画 / 惯性'
   res.fallback = exact === trials.length && still ? '无需' : '有动画或不精确的容器用分步拖动'

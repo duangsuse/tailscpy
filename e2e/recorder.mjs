@@ -141,7 +141,7 @@ const routes = {
     const { pkg, wait } = await body(req)
     if (!/^[\w.]+$/.test(pkg)) return json(res, { ok: false, err: '包名不合法' })
     const info = await ensureHost()
-    await act.lease('recorder(人工)', { force: true })   // 人优先：接管自动化工具正在驱动的会话
+    await act.lease('recorder(人工)', { force: true, idleMs: 120000 })   // 人优先：接管自动化工具正在驱动的会话
     const r = await act.call({ cmd: 'open', pkg })
     if (!r.ok) return json(res, r)
     session = { pkg, w: r.w, h: r.h, dpi: r.dpi }; since = -1
@@ -160,7 +160,7 @@ const routes = {
     const file = path.join(CASES, pkg + '.jsonl')
     if (!fs.existsSync(file)) return json(res, { ok: false, err: '没有这个 case：' + file })
     await ensureHost()
-    await act.lease('recorder(人工回放)', { force: true })
+    await act.lease('recorder(人工回放)', { force: true })   // 回放期间一直在发命令，不会闲置
     const c = loadCase(file)
     rec = null; g = null; session = { pkg, w: c.meta.w, h: c.meta.h, dpi: c.meta.dpi }; since = -1
     job = { pkg, tol: tol ?? 0.001, steps: c.steps.map(s => ({ i: s.i, ev: s.ev, want: '/shots/' + s.shot })), results: [], running: true }
