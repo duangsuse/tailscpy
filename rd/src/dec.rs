@@ -5,7 +5,7 @@ use crate::hash::{fold, row_hash_masked, Mask};
 use crate::lit;
 use crate::wire::*;
 
-pub struct Canvas { pub w: usize, pub h: usize, pub px: Vec<u8>, pub layer: Vec<u8> }
+pub struct Canvas { pub w: usize, pub h: usize, pub px: Vec<u8>, pub layer: Vec<u8>, pub scroll: Option<crate::scroll::ScrollView> }
 
 /// 应用一批 Op 的结果
 #[derive(Default)]
@@ -21,11 +21,32 @@ pub struct Applied {
 pub const LAYER_EMPTY: u8 = 0; pub const LAYER_BG: u8 = 1; pub const LAYER_LIT: u8 = 2;
 
 impl Canvas {
-    pub fn new(w: usize, h: usize) -> Canvas { Canvas { w, h, px: vec![0; w * h * 4], layer: vec![0; w * h] } }
+    fn apply_scroll(&mut self, op: &Op, ap: &mut Applied) -> Result<(), String> {
+        let sv = self.scroll.as_mut().ok_or("没有 Scroll 区域却收到区域 1 的 Op")?;
+        match op {
+            Op::Fill { dst, color } => { sv.check(dst)?; sv.fill(dst, *color); ap.rects.push((*dst, "Fill", LAYER_BG)) }
+            Op::Lit { dst, enc, data, .. } => {
+                sv.check(dst)?;
+                let raw = lit::zstd_decode(data)?; let (w, h) = (dst.w as usize, dst.h as usize);
+                let rgba = match enc { LitEnc::Palette => lit::palette_decode(&raw, w, h)?, LitEnc::Residual => lit::residual_decode(&raw, w, h)?, LitEnc::Raw => lit::raw_decode(&raw, w, h)? };
+                sv.blit(dst, &rgba); ap.rects.push((*dst, op.kind(), LAYER_BG))
+            }
+            Op::Copy { src: Src::Canvas { region, x, y, .. }, dst } if *region == crate::scroll::REGION => { sv.check(dst)?; sv.copy(*x, *y, dst); ap.rects.push((*dst, "Copy", LAYER_BG)) }
+            other => return Err(format!("Scroll 区域不支持 {}", other.kind())),
+        }
+        Ok(())
+    }
+
+    pub fn new(w: usize, h: usize) -> Canvas { Canvas { w, h, px: vec![0; w * h * 4], layer: vec![0; w * h], scroll: None } }
+    /// `Page{Replace}`：B 重置了它对 A 的认识。区域 0 整屏 Fixed；有 `Scroll` 区域就建长画布
+    pub fn set_regions(&mut self, regions: &[Region]) {
+        self.px.fill(0); self.layer.fill(0);
+        self.scroll = regions.iter().find(|r| matches!(r.kind, RegionKind::Scroll)).map(|r| crate::scroll::ScrollView::new(r.rect));
+    }
     pub fn row(&self, y: usize) -> &[u8] { &self.px[y * self.w * 4..(y + 1) * self.w * 4] }
 
     fn check(&self, d: &Dst) -> Result<(), String> {
-        if d.region != 0 { return Err(format!("M1 只有区域 0，收到 {}", d.region)) }
+        if d.region != 0 { return Err(format!("区域 {} 不是整屏画布", d.region)) }
         if d.w == 0 || d.h == 0 || (d.x + d.w) as usize > self.w || (d.y + d.h) as usize > self.h { return Err(format!("目标越界 {:?}", d)) }
         Ok(())
     }
@@ -53,6 +74,15 @@ impl Canvas {
     }
 
     fn apply_one(&mut self, op: &Op, ap: &mut Applied) -> Result<(), String> {
+        // Scroll 区域（内容坐标）的 Op 交给长画布
+        if let Some(d) = op.dst() { if d.region == crate::scroll::REGION { return self.apply_scroll(op, ap) } }
+        match op {
+            Op::Clear { region } if *region == crate::scroll::REGION => { if let Some(s) = self.scroll.as_mut() { s.clear() } return Ok(()) }
+            Op::Known { region, y_min, y_max, at_top, at_bottom, .. } if *region == crate::scroll::REGION => {
+                if let Some(s) = self.scroll.as_mut() { s.known = Some((*y_min, *y_max, *at_top, *at_bottom)) } return Ok(())
+            }
+            _ => {}
+        }
         match op {
             Op::Fill { dst, color } => {
                 self.check(dst)?;
@@ -93,7 +123,8 @@ impl Canvas {
                 }
                 ap.rects.push((*dst, "Copy", LAYER_BG));
             }
-            // M1 不产生，也不支持：遇到就报错，让 A 走 Resync
+            Op::Clear { .. } => { self.px.fill(0); self.layer.fill(0) }
+            // 还不产生，也不支持：遇到就报错，让 A 走 Resync
             other => return Err(format!("M1 不支持 {}", other.kind())),
         }
         Ok(())

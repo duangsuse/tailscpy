@@ -8,6 +8,8 @@ pub mod hash;
 pub mod lit;
 pub mod params;
 pub mod region;
+pub mod heuristics;
+pub mod scroll;
 pub mod wire;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod enc;

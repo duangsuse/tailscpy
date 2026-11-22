@@ -13,6 +13,7 @@ use crate::lit::encode as le;
 use crate::lit::FxMap;
 use crate::params::Params;
 use crate::region::column_mask;
+use crate::scroll::{ScrollEnc, Step};
 use crate::wire::*;
 
 pub struct Encoder {
@@ -30,16 +31,33 @@ pub struct Encoder {
     mask_sb: u32,
     hints: Vec<Rect>,
     defer_since: Option<u64>,
+    /// 原始整帧（Scroll 区域从这里取）；`cur` 是区域 0 看到的帧：Scroll 矩形内清零
+    full: Vec<u8>,
+    pub scroll: Option<ScrollEnc>,
+    /// A11y 的 Scroll 区域提案（矩形、能否往回滚、能否往前滚）；编码时生效
+    proposal: Option<(Rect, bool, bool)>,
+    /// 被像素否决的提案：同一个矩形不再采纳（跟随模式，goal-fix R3），提案变了才重试
+    vetoed: Option<Rect>,
+    regions_changed: bool,
+    changed_since: usize,
+    last_change_ms: u64,
+    /// A 的视口（Scroll 区域顶的内容 y）
+    pub view_y: Option<i64>,
+    move_at: Option<u64>,
+    pub factor: f64,
+    pub notes: Vec<String>,
 }
 
 /// `defer`：有“像素上像照片、但 A11y 还没确认”的条带被压后了（图片先别当无损发），调用方过一会儿要再编一次
-pub struct Out { pub ops: Vec<Op>, pub rows: u32, pub defer: bool }
+pub struct Out { pub ops: Vec<Op>, pub rows: u32, pub defer: bool, pub regions: Option<Vec<Region>>, pub kick_ms: Option<u64> }
 
 impl Encoder {
     pub fn new(w: usize, h: usize) -> Encoder {
         Encoder {
             w, h, cur: vec![0; w * h * 4], shadow: vec![0; w * h * 4], cur_hash: vec![0; h], cur_info: vec![0; h], stale: vec![true; h],
             a_hash: vec![0; h], a_valid: vec![false; h], layer: vec![0; w * h], mask: Mask::full(w as u32), mask_sb: 0, hints: vec![], defer_since: None,
+            full: vec![0; w * h * 4], scroll: None, proposal: None, vetoed: None, regions_changed: false, changed_since: 0, last_change_ms: 0,
+            view_y: None, move_at: None, factor: 168.0, notes: vec![],
         }
     }
 
@@ -55,18 +73,95 @@ impl Encoder {
     pub fn push_frame(&mut self, frame: &[u8], stride: usize) -> usize {
         let rb = self.w * 4; let mut n = 0;
         for y in 0..self.h {
-            let s = &frame[y * stride..y * stride + rb]; let d = &mut self.cur[y * rb..(y + 1) * rb];
-            if s != d { d.copy_from_slice(s); self.stale[y] = true; n += 1 }
+            let s = &frame[y * stride..y * stride + rb]; let d = &mut self.full[y * rb..(y + 1) * rb];
+            if s != d { d.copy_from_slice(s); n += 1; self.remask_row(y) }
         }
+        self.changed_since += n;
         n
     }
+    /// 区域 0 的帧 = 原始帧把 Scroll 矩形清零
+    fn remask_row(&mut self, y: usize) {
+        let rb = self.w * 4;
+        let (src, dst) = (&self.full[y * rb..(y + 1) * rb], &mut self.cur[y * rb..(y + 1) * rb]);
+        let r = self.scroll.as_ref().map(|s| s.rect).filter(|r| (y as u32) >= r.y && (y as u32) < r.y + r.h);
+        let changed = match r {
+            None => { if src != dst { dst.copy_from_slice(src); true } else { false } }
+            Some(r) => {
+                let (a, b) = (r.x as usize * 4, (r.x + r.w) as usize * 4);
+                let ch = src[..a] != dst[..a] || src[b..] != dst[b..] || dst[a..b].iter().any(|&v| v != 0);
+                if ch { dst[..a].copy_from_slice(&src[..a]); dst[b..].copy_from_slice(&src[b..]); dst[a..b].fill(0) }
+                ch
+            }
+        };
+        if changed { self.stale[y] = true }
+    }
+    fn remask_all(&mut self) { for y in 0..self.h { self.remask_row(y) } }
 
-    pub fn cur(&self) -> &[u8] { &self.cur }
+    /// A11y 的 Scroll 区域提案（`None` = 没有可纵向滚动的节点）
+    pub fn propose_scroll(&mut self, r: Option<(Rect, bool, bool)>) { self.proposal = r }
+    /// A 的视口
+    pub fn set_view(&mut self, y: i64) { self.view_y = Some(y) }
+
+    /// 采集头调度（30 §4，M2 只有 ① 之外的 ② 与 ⑥；① 点击由 `tap_target` 走同一入口）：要不要动、动多少像素（内容上移为正）。
+    /// 上一步还没被帧验证（或超时）前不发下一步。
+    pub fn want_move(&mut self, p: &Params, now_ms: u64, target: Option<i64>) -> Option<(i64, f64, u32, u32)> {
+        let sc = self.scroll.as_mut()?;
+        if sc.expect.is_some() {
+            if self.move_at.is_some_and(|t| now_ms.saturating_sub(t) < 700) { return None }
+            sc.expect = None;   // 注入后迟迟没有对上的帧：放弃这一步
+        }
+        let h = sc.rect.h as i64;
+        let want = target.or(self.view_y)?;
+        let (mut lo, mut hi) = (i64::MIN, i64::MAX);
+        if let Some((mn, mx)) = sc.extent() { if sc.at_top { lo = mn } if sc.at_bottom { hi = mx - h } }
+        let want = want.clamp(lo, hi.max(lo));
+        if want == sc.head { return None }
+        // ② 视口内有缺行 → 去补；⑥ 否则停回视口（同一个目标）
+        let step = ((p.get("head_step") * h as f64) as i64).max(1);
+        let mv = (want - sc.head).clamp(-step, step);
+        if (sc.at_top && mv < 0 && sc.extent().is_some_and(|(mn, _)| sc.head <= mn)) || (sc.at_bottom && mv > 0 && sc.extent().is_some_and(|(_, mx)| sc.head + h >= mx)) { return None }
+        sc.expect = Some(mv); self.move_at = Some(now_ms);
+        let (x, y) = (sc.rect.x + sc.rect.w / 2, sc.rect.y + sc.rect.h / 2);
+        Some((mv, crate::heuristics::wheel_axis(mv, sc.factor), x, y))
+    }
+
+    /// 点击换算（30 §6）：内容 y → 屏幕 y。不在采集范围 → Err(需要的采集头目标)；点前校验不过 → Err(None)
+    pub fn tap_target(&self, cy: i64) -> Result<u32, Option<i64>> {
+        let Some(sc) = self.scroll.as_ref() else { return Ok(cy as u32) };
+        let h = sc.rect.h as i64; let r = cy - sc.head;
+        if r < 8 || r >= h - 8 { return Err(Some(cy - h / 2)) }
+        // 点前校验：点击点上下 6 行，A 有的行必须和 B 当前帧一致
+        let rb = self.w * 4;
+        for rr in (r - 6).max(0)..(r + 7).min(h) {
+            if let Some(kh) = sc.known_hash(sc.head + rr) { if sc.sig(&self.full, rb, rr as usize).hash != kh { return Err(None) } }
+        }
+        Ok((sc.rect.y as i64 + r) as u32)
+    }
+
+    fn apply_proposal(&mut self, p: &Params) {
+        if p.get("scroll_on") < 0.5 { if self.scroll.is_some() { self.scroll = None; self.regions_changed = true } return }
+        let want = self.proposal.map(|x| x.0).filter(|r| r.h as usize >= self.h / 4 && r.w >= self.w as u32 / 2 && Some(*r) != self.vetoed);
+        let cur = self.scroll.as_ref().map(|s| s.rect);
+        if want != cur {
+            self.scroll = want.map(|r| ScrollEnc::new(r, p, self.factor));
+            self.regions_changed = true;
+            if want.is_none() { self.vetoed = self.vetoed.filter(|v| Some(*v) == self.proposal.map(|x| x.0)) }
+        }
+        if let (Some(sc), Some((_, b, f))) = (self.scroll.as_mut(), self.proposal) { sc.set_edges(b, f) }
+    }
+
+    pub fn regions(&self) -> Vec<Region> {
+        let mut v = vec![Region { id: 0, kind: RegionKind::Fixed { anchor: 0, z: 0 }, rect: Rect { x: 0, y: 0, w: self.w as u32, h: self.h as u32 }, start_y: 0 }];
+        if let Some(s) = &self.scroll { v.push(s.region()) }
+        v
+    }
+
+    pub fn cur(&self) -> &[u8] { &self.full }
 
     /// 当前帧几乎是纯色（受保护内容 / App 没拉起来 → `Fault{BlankFrame}`，40 §11）
     pub fn is_blank(&self) -> bool {
-        let rb = self.w * 4; let first = &self.cur[..4];
-        self.cur.chunks_exact(4).all(|p| p == first) && rb > 0
+        let rb = self.w * 4; let first = &self.full[..4];
+        self.full.chunks_exact(4).all(|p| p == first) && rb > 0
     }
 
     fn sync_mask(&mut self, sb: u32) {
@@ -220,6 +315,52 @@ impl Encoder {
 
     /// 编一帧：返回要发的 Op（没有缺的就是空）。同时把这些 Op 记入 A 的状态。
     pub fn encode(&mut self, p: &Params, now_ms: u64) -> Out {
+        if self.changed_since > 0 { self.last_change_ms = now_ms; self.changed_since = 0 }
+        self.apply_proposal(p);
+        let mut regions = None;
+        if self.regions_changed {
+            // 区域变了 = 新的 Page{Replace}：A 整个画布作废，区域 0 按新掩码重发
+            self.regions_changed = false; self.reset_a(); self.remask_all();
+            regions = Some(self.regions());
+            if let Some(f) = self.scroll.as_ref().map(|s| s.factor) { self.factor = f }
+        }
+        let mut sops: Vec<Op> = vec![];
+        let mut kick_ms = None;
+        if self.scroll.is_some() {
+            let stable_ms = p.get("sb_settle_ms") as u64;
+            let stable = now_ms.saturating_sub(self.last_change_ms) >= stable_ms;
+            let level = p.get("zstd_level") as i32;
+            let litf = |src: &[u8], stride: usize, x: usize, y: usize, w: usize, h: usize, dst: Dst| -> Op { encode_lit(src, stride, x, y, w, h, dst, level) };
+            let full = std::mem::take(&mut self.full);
+            let step = self.scroll.as_mut().unwrap().encode(&full, self.w * 4, now_ms, stable, p, &mut sops, &litf);
+            match step {
+                Step::Ok { .. } => {}
+                Step::Unaligned => {
+                    // 对不上已有内容（换页 / 大段内容变了）：这块长画布从头来（M2 简化：没有页面缓存）
+                    let sc = self.scroll.as_mut().unwrap(); let (r, f) = (sc.rect, sc.factor);
+                    *sc = ScrollEnc::new(r, p, f); sops.clear(); sops.push(Op::Clear { region: crate::scroll::REGION });
+                    let _ = self.scroll.as_mut().unwrap().encode(&full, self.w * 4, now_ms, stable, p, &mut sops, &litf);
+                    self.notes.push("Scroll 画布对不上已有内容，清空重来".into());
+                }
+                Step::Veto(why) => {
+                    // 像素否决：退回跟随模式（整屏 Fixed + 位移 Copy），这个提案不再采纳
+                    self.vetoed = self.scroll.as_ref().map(|s| s.rect); self.scroll = None; sops.clear();
+                    self.reset_a(); self.full = full; self.remask_all();
+                    self.notes.push(format!("跟随模式：{why}"));
+                    let mut o = self.encode_fixed(p, now_ms); o.regions = Some(self.regions()); return o;
+                }
+            }
+            self.full = full;
+            if !stable { kick_ms = Some(stable_ms.saturating_sub(now_ms.saturating_sub(self.last_change_ms)) + 5) }
+        }
+        let mut o = self.encode_fixed(p, now_ms);
+        if !sops.is_empty() { let mut all = sops; all.extend(o.ops); o.ops = all }
+        o.regions = regions; o.kick_ms = kick_ms;
+        o
+    }
+
+    /// 区域 0（整屏 Fixed，Scroll 矩形已清零）
+    fn encode_fixed(&mut self, p: &Params, now_ms: u64) -> Out {
         self.sync_mask(p.get("sb_w") as u32);
         let (w, h, rb) = (self.w, self.h, self.w * 4);
         let level = p.get("zstd_level") as i32; let strip = (p.get("strip_rows") as usize).max(1);
@@ -267,7 +408,7 @@ impl Encoder {
             }
         }
 
-        if bands.is_empty() && images.is_empty() { return Out { ops: vec![], rows: 0, defer: false } }
+        if bands.is_empty() && images.is_empty() { return Out { ops, rows: 0, defer: false, regions: None, kick_ms: None } }
         let _ = any_missing;
         let defer_ms = p.get("img_defer_ms") as u64;
         let defer_on = p.get("img_lossy") > 0.5 && defer_ms > 0 && now_ms.saturating_sub(*self.defer_since.get_or_insert(now_ms)) < defer_ms;
@@ -321,7 +462,23 @@ impl Encoder {
         }
         let defer = deferred.iter().any(|&d| d);
         if !defer { self.defer_since = None }
-        Out { ops, rows, defer }
+        Out { ops, rows, defer, regions: None, kick_ms: None }
+    }
+}
+
+/// 一块字面量：纯色 → Fill；≤256 色 → Palette；否则 Palette+转义 与 Residual 取小（40 §6）
+pub fn encode_lit(src: &[u8], stride: usize, x: usize, y: usize, w: usize, h: usize, dst: Dst, level: i32) -> Op {
+    match le::histogram(src, stride, x, y, w, h, 4096) {
+        Some(m) if m.len() == 1 => { let c = *m.keys().next().unwrap(); Op::Fill { dst, color: [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255] } }
+        Some(m) if m.len() <= 256 => Op::Lit { dst, enc: LitEnc::Palette, dict: None, data: le::zstd_encode(&le::palette_raw(src, stride, x, y, w, h, &m, 1.0).expect("palette"), level) },
+        Some(m) => {
+            let res = le::zstd_encode(&le::residual_raw(src, stride, x, y, w, h), level);
+            match le::palette_raw(src, stride, x, y, w, h, &m, 0.03) {
+                Some(raw) => { let pal = le::zstd_encode(&raw, level); if pal.len() <= res.len() { Op::Lit { dst, enc: LitEnc::Palette, dict: None, data: pal } } else { Op::Lit { dst, enc: LitEnc::Residual, dict: None, data: res } } }
+                None => Op::Lit { dst, enc: LitEnc::Residual, dict: None, data: res },
+            }
+        }
+        None => Op::Lit { dst, enc: LitEnc::Residual, dict: None, data: le::zstd_encode(&le::residual_raw(src, stride, x, y, w, h), level) },
     }
 }
 
@@ -522,5 +679,88 @@ mod tests {
         assert_eq!(rects.len(), 2, "两处分开的变化应是两个矩形：{rects:?}");
         assert!(rects.iter().all(|d| d.w <= 2 && d.h == 4), "矩形应收紧：{rects:?}");
         assert!(rows_equal(&cv.px, &f, &[]));
+    }
+
+    // ── M2：Scroll 区域（R7：在视口 ≠ 采集头时检查 A 合成的画面）──
+    const TOP: usize = 24;   // 屏幕顶部 Fixed 标题栏
+    fn screen(page: &[u8], head: usize, sticky: bool) -> Vec<u8> {
+        let mut f = vec![0u8; W * H * 4];
+        for y in 0..TOP { for x in 0..W { let o = (y * W + x) * 4; f[o..o + 4].copy_from_slice(&[10, 120, (x * 2) as u8, 255]) } }
+        let ph = page.len() / (W * 4);
+        for y in TOP..H { let py = (head + y - TOP).min(ph - 1); f[y * W * 4..(y + 1) * W * 4].copy_from_slice(&page[py * W * 4..(py + 1) * W * 4]) }
+        if sticky { for y in TOP..TOP + 30 { for x in 0..W { let o = (y * W + x) * 4; f[o..o + 4].copy_from_slice(&[200, (y * 7) as u8, (x * 3) as u8, 255]) } } }
+        f
+    }
+    fn tall_page(n: usize) -> Vec<u8> {
+        let mut f = vec![250u8; W * n * 4];
+        for y in 0..n { for x in 0..W { let o = (y * W + x) * 4; f[o + 3] = 255;
+            if (y / 5) % 4 != 0 && (x * 13 + y * 7 + (y / 17) * 5) % 11 < 4 { f[o..o + 3].copy_from_slice(&[(y % 251) as u8, (y / 251) as u8 * 40, (x % 90) as u8]) } } }
+        f
+    }
+    fn lit_bytes(o: &Out, region: u16) -> usize { o.ops.iter().filter(|op| op.dst().is_some_and(|d| d.region == region) && !matches!(op, Op::Copy { .. })).map(|op| to_postcard(op).len()).sum() }
+    fn step(enc: &mut Encoder, cv: &mut Canvas, p: &Params, f: &[u8], t: u64, expect: Option<i64>) -> Out {
+        enc.push_frame(f, W * 4);
+        if let (Some(e), Some(sc)) = (expect, enc.scroll.as_mut()) { sc.expect = Some(e) }
+        let out = enc.encode(p, t);
+        if let Some(r) = &out.regions { cv.set_regions(r) }
+        cv.apply(&out.ops).unwrap(); out
+    }
+    /// A 在视口 vy 合成的区域画面与真值（长页）逐像素比较，只比 A 有内容的行、只比核心列（窄带可以待定）
+    fn view_ok(cv: &Canvas, page: &[u8], vy: i64, band: usize) -> usize {
+        let sv = cv.scroll.as_ref().unwrap(); let h = H - TOP; let img = sv.compose(vy, h); let mut rows = 0;
+        for r in 0..h { let o = r * W * 4; if img[o + 3] == 0 { continue }
+            let py = (vy - crate::scroll::START) as usize + r;
+            assert_eq!(&img[o..o + (W - band) * 4], &page[py * W * 4..py * W * 4 + (W - band) * 4], "视口 {vy} 第 {r} 行（页面第 {py} 行）不一致"); rows += 1 }
+        rows
+    }
+
+    #[test] fn scroll_region_local_canvas_matches_truth_at_any_viewport() {
+        let mut p = Params::new(); p.set("motion_edge_px", 8.0); p.set("sb_settle_ms", 100.0);
+        let page = tall_page(900);
+        let rect = Rect { x: 0, y: TOP as u32, w: W as u32, h: (H - TOP) as u32 };
+        let mut enc = Encoder::new(W, H); let mut cv = Canvas::new(W, H);
+        step(&mut enc, &mut cv, &p, &screen(&page, 0, false), 0, None);
+        enc.propose_scroll(Some((rect, false, true)));
+        let o = step(&mut enc, &mut cv, &p, &screen(&page, 0, false), 10, None);
+        assert!(o.regions.as_ref().is_some_and(|r| r.len() == 2), "应发出带 Scroll 区域的 Page");
+        // 往下滚：每步已知预期位移；设置那种 N−1 也要对上
+        let mut head = 0usize; let mut t = 20;
+        for (i, d) in [120usize, 119, 140, 60, 133].iter().enumerate() {
+            head += d; t += 30;
+            let o = step(&mut enc, &mut cv, &p, &screen(&page, head, false), t, Some(*d as i64 + if i == 1 { 1 } else { 0 }));
+            assert_eq!(enc.scroll.as_ref().unwrap().head, crate::scroll::START + head as i64, "第 {i} 步采集头");
+            assert!(lit_bytes(&o, 1) > 0);
+        }
+        // 视口与采集头分离：在 A 已有的范围里任取视口，合成结果都等于真值
+        let mut checked = 0;
+        for vy in [0i64, 1, 37, 150, 333, head as i64 - 50, head as i64] { checked += view_ok(&cv, &page, crate::scroll::START + vy, 8) }
+        assert!(checked > 500, "比较的行太少：{checked}");
+        // 往回滚到见过的地方：Scroll 区域零字面量
+        for back in [head - 200, 40, 0] {
+            t += 30; let o = step(&mut enc, &mut cv, &p, &screen(&page, back, false), t, None);
+            assert_eq!(lit_bytes(&o, 1), 0, "回滚到见过的 {back} 不应再发像素");
+        }
+        // 停稳之后窄带被写上，导出（compose）整行与真值一致
+        t += 500; let o = step(&mut enc, &mut cv, &p, &screen(&page, 0, false), t, None);
+        let _ = o; view_ok(&cv, &page, crate::scroll::START, 0);
+        // 区域 0（标题栏）也对
+        assert!(rows_equal_top(&cv.px, &screen(&page, 0, false)));
+    }
+    fn rows_equal_top(a: &[u8], b: &[u8]) -> bool { a[..TOP * W * 4] == b[..TOP * W * 4] }
+
+    #[test] fn sticky_band_vetoes_into_follow_mode() {
+        let mut p = Params::new(); p.set("motion_edge_px", 8.0);
+        let page = tall_page(900); let rect = Rect { x: 0, y: TOP as u32, w: W as u32, h: (H - TOP) as u32 };
+        let mut enc = Encoder::new(W, H); let mut cv = Canvas::new(W, H);
+        enc.propose_scroll(Some((rect, false, true)));
+        step(&mut enc, &mut cv, &p, &screen(&page, 0, true), 0, None);
+        let o = step(&mut enc, &mut cv, &p, &screen(&page, 90, true), 30, Some(90));
+        assert!(enc.scroll.is_none(), "吸顶条带应否决 Scroll 区域");
+        assert_eq!(o.regions.as_ref().map(|r| r.len()), Some(1));
+        assert!(rows_equal(&cv.px, &screen(&page, 90, true), &[]), "跟随模式下 A 画面应等于 B 当前帧");
+        // 同一个提案不再采纳
+        enc.propose_scroll(Some((rect, true, true)));
+        step(&mut enc, &mut cv, &p, &screen(&page, 90, true), 60, None);
+        assert!(enc.scroll.is_none());
     }
 }

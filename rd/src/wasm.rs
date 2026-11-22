@@ -44,17 +44,18 @@ fn set_out(s: &mut St, text: String) -> i32 { s.out = text.into_bytes(); s.out.l
                 let Some(cv) = st.canvas.as_mut() else { return { set_out(st, "画布未初始化".into()); -1 } };
                 match cv.apply(&ops) {
                     Ok(ap) => {
-                        let rects: Vec<serde_json::Value> = ap.rects.iter().map(|(d, k, l)| serde_json::json!({"k": k, "l": l, "x": d.x, "y": d.y, "w": d.w, "h": d.h})).collect();
+                        let rects: Vec<serde_json::Value> = ap.rects.iter().map(|(d, k, l)| serde_json::json!({"k": k, "l": l, "r": d.region, "x": d.x, "y": d.y, "w": d.w, "h": d.h})).collect();
+                        let known = cv.scroll.as_ref().and_then(|s| s.known);
                         st.images = ap.images;
                         let imgs: Vec<serde_json::Value> = st.images.iter().enumerate().map(|(i, (d, _))| serde_json::json!({"i": i, "x": d.x, "y": d.y, "w": d.w, "h": d.h})).collect();
-                        let j = serde_json::json!({"Tx": {"seq": seq, "page": page, "rev": rev, "rects": rects, "images": imgs, "verify_fail": ap.verify_fail}});
+                        let j = serde_json::json!({"Tx": {"seq": seq, "page": page, "rev": rev, "rects": rects, "images": imgs, "verify_fail": ap.verify_fail, "known": known}});
                         set_out(st, j.to_string())
                     }
                     Err(e) => { set_out(st, e); -1 }
                 }
             }
-            Down::Page { op: PageOp::Replace, .. } => {
-                if let Some(c) = st.canvas.as_mut() { c.px.fill(0); c.layer.fill(0) }
+            Down::Page { op: PageOp::Replace, ref regions, .. } => {
+                if let Some(c) = st.canvas.as_mut() { c.set_regions(regions) }
                 set_out(st, to_json(&m))
             }
             other => set_out(st, to_json(&other)),
@@ -71,3 +72,9 @@ fn set_out(s: &mut St, text: String) -> i32 { s.out = text.into_bytes(); s.out.l
     with(|s| match s.canvas.as_mut() { Some(c) => c.put_rgba(&Dst { region: 0, x, y, w, h }, px).map(|_| 0).unwrap_or(-1), None => -1 })
 }
 #[no_mangle] pub extern "C" fn rd_out_len() -> usize { with(|s| s.out.len()) }
+
+/// Scroll 长画布的一块（TILE 行，RGBA，alpha=0 = 没有内容）。没有这块返回空指针
+#[no_mangle] pub extern "C" fn rd_scroll_tile_ptr(t: i32) -> *const u8 {
+    with(|s| s.canvas.as_ref().and_then(|c| c.scroll.as_ref()).and_then(|sv| sv.tiles.get(&(t as i64))).map_or(std::ptr::null(), |tl| tl.px.as_ptr()))
+}
+#[no_mangle] pub extern "C" fn rd_scroll_tile_rows() -> u32 { crate::scroll::TILE as u32 }
