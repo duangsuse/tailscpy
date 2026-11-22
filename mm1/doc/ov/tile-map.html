@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>活镜 · tile 地图</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#16181d; --muted:#5b6270; --border:#d9dde5; --surface:#f5f7fa;
+    --accent:#2f6fd0; --ok:#1f8a4c; --warn:#b26a00; --err:#c0392b;
+    --c1:#2f6fd0; --c2:#1f8a4c; --c3:#b26a00; --c4:#8b5cf6; --c5:#c0392b; --c6:#0891b2;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#12141a; --fg:#e8eaee; --muted:#9aa3b2; --border:#2b303a; --surface:#1a1d25;
+           --accent:#6ea8fe; --ok:#4ade80; --warn:#fbbf24; --err:#f87171;
+           --c1:#6ea8fe; --c2:#4ade80; --c3:#fbbf24; --c4:#c4b5fd; --c5:#f87171; --c6:#22d3ee; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;}
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 20px 80px}
+  h1{font-size:26px;margin:0 0 6px}
+  h2{font-size:19px;margin:38px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+  h3{font-size:15px;margin:20px 0 6px;color:var(--muted);font-weight:600}
+  p{margin:8px 0}
+  .lead{color:var(--muted);font-size:16px}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
+  th,td{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:var(--surface);font-weight:600}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+  .card{border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin:10px 0;background:var(--surface)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px}
+  .note{border-left:3px solid var(--warn);padding:8px 12px;background:var(--surface);margin:12px 0;border-radius:0 8px 8px 0}
+  .ok{border-left-color:var(--ok)} .err{border-left-color:var(--err)}
+  figure{margin:16px 0} figcaption{color:var(--muted);font-size:13px;margin-top:6px}
+  svg{max-width:100%;height:auto;display:block}
+  .pill{display:inline-block;font-size:12px;padding:2px 8px;border:1px solid var(--border);border-radius:999px;color:var(--muted);margin-right:6px}
+  ul{margin:6px 0 6px 20px;padding:0} li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>活镜 · tile 地图</h1>
+<p class="lead">把屏幕看成<b>无限画布上的一个视口</b>：滚动 = 视口移动，tile 不动；长截图 = 把画布导出来。</p>
+<p class="lead" style="font-size:14px;margin-top:6px"><b>这一页回答</b>：滚动缓存到底缓存了什么（内容坐标 + 条带）、C/S 两端怎么对上（内容原点随帧走）、以及长截图为什么能<b>逐像素</b>等于原页面。</p>
+<p>
+  <span class="pill">内容坐标 + origin</span>
+  <span class="pill">tile id = 内容哈希</span>
+  <span class="pill">epoch = 内容空间代号</span>
+  <span class="pill">两端共享同一张地图</span>
+</p>
+
+<h2>1 · 为什么不是"按行 hash + COPY"</h2>
+<div class="grid">
+  <div class="card"><h3>老办法</h3><p>逐行比较 + 行哈希投票找竖直位移 → 发整行搬移。滚动失败就整屏字面量；往回滚只能靠 B 重发；长截图是事后按行拼。</p></div>
+  <div class="card"><h3>tile 地图</h3><p>给内容一个坐标系，屏幕只是视口。滚动只改视口原点；tile 按内容哈希去重；两端各维护同一张地图；长截图 = 地图导出。</p></div>
+</div>
+
+<h2>2 · 模型</h2>
+<figure>
+<svg viewBox="0 0 960 320" role="img" aria-label="内容空间与视口">
+  <g font-family="system-ui, sans-serif" font-size="12" fill="currentColor">
+    <text x="12" y="24" fill="var(--muted)">内容空间（无限画布）——tile 按内容坐标排布，id = 内容哈希</text>
+    <!-- 内容空间的 tile -->
+    <g>
+      <rect x="12" y="40" width="150" height="46" rx="4" fill="var(--c2)" opacity=".26"/>
+      <rect x="166" y="40" width="150" height="46" rx="4" fill="var(--c2)" opacity=".26"/>
+      <rect x="320" y="40" width="150" height="46" rx="4" fill="var(--c2)" opacity=".26"/>
+      <rect x="474" y="40" width="150" height="46" rx="4" fill="var(--c2)" opacity=".26"/>
+      <rect x="628" y="40" width="150" height="46" rx="4" fill="var(--c2)" opacity=".26"/>
+      <text x="60" y="68">tile 0</text><text x="214" y="68">tile 1</text><text x="368" y="68">tile 2</text>
+      <text x="522" y="68">tile 3</text><text x="676" y="68">tile 4</text>
+      <text x="12" y="104" fill="var(--muted)">内容坐标：… −2 −1 0 1 2 …（tile 的位置不随滚动变）</text>
+    </g>
+    <!-- 视口 -->
+    <text x="12" y="146" fill="var(--muted)">视口 = 虚拟屏（540×1200）</text>
+    <rect x="12" y="158" width="300" height="120" rx="4" fill="none" stroke="var(--accent)" stroke-width="2"/>
+    <rect x="112" y="158" width="150" height="120" fill="var(--accent)" opacity=".14"/>
+    <text x="22" y="228" fill="var(--accent)">origin = −1</text>
+    <text x="180" y="228" fill="var(--muted)">（这一屏 = 内容行 −1 … ）</text>
+    <text x="340" y="200" fill="var(--muted)">滚动 40px：</text>
+    <text x="340" y="222" fill="var(--c2)">只发 origin 变化，tile 一个字节都不发</text>
+    <text x="340" y="244" fill="var(--muted)">往回滚：同一个内容坐标 → 同一个 tile → 直接命中</text>
+    <text x="340" y="266" fill="var(--muted)">长截图 = 把内容空间的 tile 拼起来（视口部分以实时画面为准）</text>
+  </g>
+</svg>
+<figcaption>画面 = 视口在内容空间里的一个窗口；tile 是内容坐标上的块（当前实现是整行）。</figcaption>
+</figure>
+
+<h2>3 · 帧格式与两端职责</h2>
+<table>
+  <thead><tr><th>字段/状态</th><th>含义</th><th>谁维护</th></tr></thead>
+  <tbody>
+    <tr><td class="mono">origin i64</td><td>本帧屏幕第 0 行 = 内容第几行（可负）</td><td>B 发 / A 存</td></tr>
+    <tr><td class="mono">epoch u32</td><td><b>内容空间代号</b>：换页时 B 加一</td><td>B 发 / A 存（变了就清地图）</td></tr>
+    <tr><td>操作流</td><td>RETAIN / SPRITE_REF / COPY / LIT / FILL / FRAME_REF</td><td>两端</td></tr>
+    <tr><td>TileMap</td><td>内容行 → tile（条带引用 / 字面量行）</td><td>A（也用于长截图）</td></tr>
+    <tr><td>精灵池</td><td>条带（整行）按内容哈希存，两端各自一份</td><td>B 决定淘汰（深度标签）/ A 同步 DROP</td></tr>
+  </tbody>
+</table>
+
+<h2>4 · 三个必须记住的坑</h2>
+<div class="note err"><b>坑 1 · 换页时内容坐标会重置</b>：A 端若不知道，就会把两套坐标系的行混在一起，长截图顶部对不上实时画面（真机实测 324/1200 行错位）。→ 帧头带 <code>epoch</code>，A 端看到变了就清地图。</div>
+<div class="note err"><b>坑 2 · 锚失败时别重置原点</b>：原点在"找不到内容位置"时归零，坐标系就断了。→ 只清"内容坐标→条带"的索引，<b>保留原点</b>；换页只由 epoch 标记。</div>
+<div class="note err"><b>坑 3 · 长截图的范围要含视口</b>：地图的范围可能不覆盖当前视口（那部分从没进过地图）→ 范围取"地图 ∪ 视口"，且<b>视口那部分以实时画面为准</b>，历史部分才用地图补。</div>
+
+<h2>5 · 验收</h2>
+<table>
+  <thead><tr><th>检查</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>滚完 60 行后 A 端长截图 vs 原始页面</td><td class="num">逐像素相等 ✔</td></tr>
+    <tr><td>长截图的视口部分 vs 实时画面</td><td class="num">93/93 行一致、0 空洞 ✔（真机）</td></tr>
+    <tr><td>两端地图对账（origin / 条带段）</td><td class="num">origin 一致、条带同源 ✔</td></tr>
+    <tr><td>A 端内存（池 + 地图 + 历史环）</td><td class="num">稳定 ~140MB ✔</td></tr>
+  </tbody>
+</table>
+
+<h2>6 · 和 tile 引擎的关系</h2>
+<table>
+  <thead><tr><th>项目</th><th>对应关系</th></tr></thead>
+  <tbody>
+    <tr><td><b>Xpra</b></td><td>最像的一类：把窗口内容切成块缓存，重复内容按哈希复用；我们多了一层"内容坐标"，所以滚动可以只换视口</td></tr>
+    <tr><td>VNC Tight / CopyRect</td><td>CopyRect = 我们的整行搬移；差别是我们把搬移做成了"内容坐标上的 tile 复用"</td></tr>
+    <tr><td>MRC / DjVu</td><td>前景/背景/掩码三层混成 = 布局层 / 精灵层 / 视频层的分工</td></tr>
+    <tr><td>JPEG XL patches</td><td>在图像内部做重复块去重 = 我们"字形精灵"想做的事（还没做）</td></tr>
+    <tr><td>scrcpy</td><td>虚拟显示 + 输入注入 + 背压的工程参照；我们在它之上换成"逐像素无损 + tile 缓存"</td></tr>
+  </tbody>
+</table>
+
+<p class="lead" style="margin-top:24px"><b>现在每次回归自动验三件事</b>：① 长截图的视口部分与实时画面<b>逐像素相同</b>；
+      ② 两端的内容原点<b>一致</b>（B 端 <span class="mono">/tilemap</span> vs A 端自己的地图）；
+      ③ 每帧 0px 全过。真机实测：B 端 origin=2433 / 423 个条带段，A 端 origin=2433 → 一致 ✔</p>
+    <p class="lead" style="margin-top:40px">细节见 <span class="mono">mm1/doc/25-tile-map.md</span>；
+架构总览 <a href="architecture.html">architecture.html</a> ·
+字节与延迟 <a href="bytes-and-latency.html">bytes-and-latency.html</a> ·
+协议综述 <span class="mono">protocol-overview.md</span></p>
+
+</div>
+</body>
+</html>

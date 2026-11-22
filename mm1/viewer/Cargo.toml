@@ -1,0 +1,21 @@
+[package]
+name = "hj-mm1-viewer"
+version = "0.1.0"
+edition = "2024"
+description = "活镜 mm1 查看器：Rust→WASM（无 wasm-bindgen），协议/解码/输入编码在 WASM 里，JS 只做 I/O"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hj-proto = { path = "../../proto" }
+hj-codec = { path = "../../codec", default-features = false }
+
+[dev-dependencies]
+hj-host = { path = "../host" }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+quinn = "0.11"
+base64 = "0.22"
+sha2 = "0.10"
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
