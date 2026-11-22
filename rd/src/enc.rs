@@ -115,7 +115,12 @@ impl Encoder {
         if sc.expect.is_some() {
             if self.move_at.is_some_and(|t| now_ms.saturating_sub(t) < 700) { return None }
             // 注入后 700 ms 内一直没滚：到头（30 §4：注入滚动后位移为 0）
-            if let Some(e) = sc.expect.take() { if e < 0 { sc.at_top = true } else { sc.at_bottom = true } }
+            // 但 A11y 说这个方向还能滚 = 容器不响应滚轮（24a）→ 下一帧退回跟随模式
+            if let Some(e) = sc.expect.take() {
+                let can = if e < 0 { sc.can.0 } else { sc.can.1 };
+                if can && sc.stats.aligned > 0 && !sc.moved_once() { sc.wheel_dead = true; self.regions_changed = true; return None }
+                if e < 0 { sc.at_top = true } else { sc.at_bottom = true }
+            }
         }
         let h = sc.rect.h as i64;
         let want = target.or(self.view_y)?;
@@ -148,6 +153,10 @@ impl Encoder {
     fn apply_proposal(&mut self, p: &Params) {
         if p.get("scroll_on") < 0.5 { if self.scroll.is_some() { self.scroll = None; self.regions_changed = true } return }
         let mut want = self.proposal.map(|x| x.0).filter(|r| r.h as usize >= self.h / 4 && r.w >= self.w as u32 / 2 && Some(*r) != self.vetoed);
+        if self.scroll.as_ref().is_some_and(|s| s.wheel_dead) {
+            self.vetoed = self.scroll.as_ref().map(|s| s.rect); self.scroll = None; self.regions_changed = true;
+            self.notes.push("跟随模式：容器不响应滚轮".into()); return
+        }
         let cur = self.scroll.as_ref().map(|s| s.rect);
         // 同一个滚动节点的矩形小幅变化（底栏滑出 / 滑入改了浮层裁剪）不换区域：换区域 = 整页重发
         if let (Some(c), Some(w)) = (cur, want) { if c.x == w.x && c.y == w.y && c.w == w.w && (c.h as i64 - w.h as i64).unsigned_abs() * 4 <= c.h as u64 { want = Some(c) } }
@@ -786,5 +795,34 @@ mod tests {
         step(&mut enc, &mut cv, &p, &screen(&page, 100, false), 20, None);
         assert_eq!(enc.scroll.as_ref().unwrap().head, crate::scroll::START + 100);
         assert!(view_ok(&cv, &page, crate::scroll::START + 60, 8) > 100);
+    }
+
+    #[test] fn ripple_is_overlay_and_never_enters_canvas() {
+        let mut p = Params::new(); p.set("motion_edge_px", 8.0); p.set("sb_settle_ms", 100.0);
+        let page = tall_page(900); let rect = Rect { x: 0, y: TOP as u32, w: W as u32, h: (H - TOP) as u32 };
+        let mut enc = Encoder::new(W, H); let mut cv = Canvas::new(W, H);
+        enc.propose_scroll(Some((rect, false, true)));
+        let base = screen(&page, 0, false);
+        step(&mut enc, &mut cv, &p, &base, 0, None);
+        let o = step(&mut enc, &mut cv, &p, &base, 500, None); let _ = o;   // 停稳：窄带写上
+        let before = cv.scroll.as_ref().unwrap().tiles.values().next().unwrap().px.clone();
+        // 涟漪：第 60–80 行中间一块变了（还没稳定）
+        let mut rip = base.clone();
+        for y in 60..80 { for x in 30..70 { let o = (y * W + x) * 4; rip[o..o + 3].copy_from_slice(&[90, 90, 90]) } }
+        let o = step(&mut enc, &mut cv, &p, &rip, 510, None);
+        assert!(o.ops.iter().any(|op| matches!(op, Op::Overlay { .. })), "瞬态变化应走 Overlay");
+        assert_eq!(cv.scroll.as_ref().unwrap().tiles.values().next().unwrap().px, before, "瞬态不能写进画布");
+        assert!(!cv.scroll.as_ref().unwrap().overlays.is_empty());
+        // 涟漪消失、停稳：Overlay 撤掉，画布不变
+        step(&mut enc, &mut cv, &p, &base, 520, None);
+        let o = step(&mut enc, &mut cv, &p, &base, 700, None); let _ = o;
+        assert!(cv.scroll.as_ref().unwrap().overlays.is_empty(), "变回原样后 Overlay 应撤掉");
+        assert_eq!(cv.scroll.as_ref().unwrap().tiles.values().next().unwrap().px, before);
+        // 永久变化：稳定后写进画布
+        step(&mut enc, &mut cv, &p, &rip, 710, None);
+        step(&mut enc, &mut cv, &p, &rip, 900, None);
+        assert!(cv.scroll.as_ref().unwrap().overlays.is_empty());
+        let sv = cv.scroll.as_ref().unwrap(); let img = sv.compose(crate::scroll::START, H - TOP);
+        let r = 60 - TOP; let o = (r * W + 40) * 4; assert_eq!(&img[o..o + 3], &[90, 90, 90], "稳定后的变化应并入画布");
     }
 }

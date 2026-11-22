@@ -78,3 +78,10 @@ fn set_out(s: &mut St, text: String) -> i32 { s.out = text.into_bytes(); s.out.l
     with(|s| s.canvas.as_ref().and_then(|c| c.scroll.as_ref()).and_then(|sv| sv.tiles.get(&(t as i64))).map_or(std::ptr::null(), |tl| tl.px.as_ptr()))
 }
 #[no_mangle] pub extern "C" fn rd_scroll_tile_rows() -> u32 { crate::scroll::TILE as u32 }
+/// 当前 Scroll 区域的 Overlay 列表 JSON：[{id,x,y,w,h,p}]（p = RGBA 指针，下次调用 wasm 前有效）
+#[no_mangle] pub extern "C" fn rd_overlays() -> i32 {
+    with(|s| {
+        let v: Vec<serde_json::Value> = s.canvas.as_ref().and_then(|c| c.scroll.as_ref()).map(|sv| sv.overlays.iter().map(|(id, d, px)| serde_json::json!({"id": id, "x": d.x, "y": d.y, "w": d.w, "h": d.h, "p": px.as_ptr() as usize})).collect()).unwrap_or_default();
+        set_out(s, serde_json::Value::Array(v).to_string())
+    })
+}

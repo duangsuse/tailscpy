@@ -38,6 +38,14 @@ pub struct ScrollEnc {
     /// 刚注入的滚动：请求的像素（内容上移为正）
     pub expect: Option<i64>,
     pub stats: ScrollStats,
+    /// A11y 最近一次说的可滚方向（往回, 往前）
+    pub can: (bool, bool),
+    /// 当前在 A 上的 Overlay（id）与它们覆盖的内容签名（没变就不重发）
+    ov_ids: Vec<u32>,
+    ov_sig: u64,
+    next_ov: u32,
+    /// 容器不响应滚轮（注入后不动、A11y 却说还能滚）：调用方据此退回跟随模式
+    pub wheel_dead: bool,
 }
 
 #[derive(Default, Debug, Clone)]
@@ -47,10 +55,12 @@ impl ScrollEnc {
     pub fn new(rect: Rect, p: &Params, factor: f64) -> ScrollEnc {
         let band = (p.get("motion_edge_px") as usize).min(rect.w as usize / 4);
         ScrollEnc { rect, head: START, band, rows: FxMap::default(), idx: FxMap::default(), dup: FxMap::default(), at_top: false, at_bottom: false,
-            last_motion: None, sent_known: None, factor, expect: None, stats: ScrollStats::default() }
+            last_motion: None, sent_known: None, factor, expect: None, stats: ScrollStats::default(), can: (true, true), wheel_dead: false, ov_ids: vec![], ov_sig: 0, next_ov: 1 }
     }
     pub fn region(&self) -> Region { Region { id: REGION, kind: RegionKind::Scroll, rect: self.rect, start_y: START as i32 } }
     pub fn known_rows(&self) -> usize { self.rows.len() }
+    /// 这块画布上采集头是否真的动过（动过的容器响应滚轮）
+    pub fn moved_once(&self) -> bool { self.last_motion.is_some() }
     pub fn is_known(&self, y: i64) -> bool { self.rows.contains_key(&y) }
     /// 内容 y 处 A 已有行的 hash（点前校验用）
     pub fn known_hash(&self, y: i64) -> Option<u64> { self.rows.get(&y).map(|k| k.hash) }
@@ -74,7 +84,7 @@ impl ScrollEnc {
     }
 
     /// A11y 的可滚方向（没有 B = 不能再往上滚：当前就是顶）。A11y 总是晚到，只用来设到头标志。
-    pub fn set_edges(&mut self, can_back: bool, can_fwd: bool) { if !can_back { self.at_top = true } if !can_fwd { self.at_bottom = true } }
+    pub fn set_edges(&mut self, can_back: bool, can_fwd: bool) { self.can = (can_back, can_fwd); if !can_back { self.at_top = true } if !can_fwd { self.at_bottom = true } }
 
     /// 编一帧。`stable` = 画面已静止 `sb_settle_ms`（窄带可写、整行复核）。Op 追加进 `ops`。
     pub fn encode(&mut self, cur: &[u8], stride: usize, now_ms: u64, stable: bool, p: &Params, ops: &mut Vec<Op>,
@@ -123,10 +133,13 @@ impl ScrollEnc {
         let row_px = |r: usize| { let o = (ry + r) * stride + rx * 4; cur[o..o + rb].to_vec() };
         // 每行要发什么：(列起, 列止)；None = 不发
         let mut need: Vec<Option<(usize, usize)>> = vec![None; h];
+        let mut transient = vec![false; h];
         for r in 0..h {
             let y = self.head + r as i64;
             need[r] = match self.rows.get(&y) {
                 None => Some((0, if moving { cw } else { rw })),
+                // 见过的行原地变了：还没稳定 → 瞬态，走 Overlay，不进画布也不进账（20 §5）；稳定了才按字面量写入
+                Some(k) if k.hash != sigs[r].hash && !stable => { transient[r] = true; None }
                 Some(k) if k.hash != sigs[r].hash => { let px = row_px(r); col_span(&px, &k.px, if moving { cw } else { rw }) }
                 Some(k) if !moving && (!k.band_ok || k.px != row_px(r)) => { let px = row_px(r); col_span(&px, &k.px, rw).or(Some((cw, rw))) }
                 _ => None,
@@ -153,6 +166,28 @@ impl ScrollEnc {
                 match self.rows.get(&y) { Some(old) => { px[cw * 4..].copy_from_slice(&old.px[cw * 4..]); old.band_ok } None => { px[cw * 4..].fill(0); false } }
             } else { true };
             self.put_row(y, sigs[r].hash, px, band_ok);
+        }
+        // Overlay：瞬态行按连续段各发一个；与上一帧完全相同就不重发
+        let mut osig: u64 = 0;
+        for r in 0..h { if transient[r] { osig = osig.rotate_left(5) ^ sigs[r].hash ^ (self.head + r as i64) as u64 } }
+        if osig != self.ov_sig {
+            for id in self.ov_ids.drain(..) { ops.push(Op::OverlayDrop { id }) }
+            let mut r = 0;
+            while r < h {
+                if !transient[r] { r += 1; continue }
+                let r0 = r; let (mut a, mut b) = (rw, 0);
+                while r < h && transient[r] && r - r0 < 128 {
+                    let y = self.head + r as i64;
+                    if let Some(k) = self.rows.get(&y) { if let Some((x0, x1)) = col_span(&row_px(r), &k.px, cw) { a = a.min(x0); b = b.max(x1) } }
+                    r += 1
+                }
+                if a < b {
+                    let dst = Dst { region: REGION, x: a as u32, y: (self.head + r0 as i64) as u32, w: (b - a) as u32, h: (r - r0) as u32 };
+                    let id = self.next_ov; self.next_ov += 1; self.ov_ids.push(id);
+                    ops.push(Op::Overlay { id, dst, ops: vec![lit(cur, stride, self.rect.x as usize + a, self.rect.y as usize + r0, b - a, r - r0, dst)] });
+                }
+            }
+            self.ov_sig = osig;
         }
         // Known：已知范围或到头标志变了才发
         if let Some((mn, mx)) = self.extent() {
@@ -182,11 +217,13 @@ pub struct ScrollView {
     pub w: usize,
     pub tiles: FxMap<i64, Tile>,
     pub known: Option<(i32, i32, bool, bool)>,
+    /// Overlay 表（id → 目标与 RGBA）：独立于画布，合成时画在上面；`Commit` 才写进画布
+    pub overlays: Vec<(u32, Dst, Vec<u8>)>,
 }
 
 impl ScrollView {
-    pub fn new(rect: Rect) -> ScrollView { ScrollView { rect, w: rect.w as usize, tiles: FxMap::default(), known: None } }
-    pub fn clear(&mut self) { self.tiles.clear(); self.known = None }
+    pub fn new(rect: Rect) -> ScrollView { ScrollView { rect, w: rect.w as usize, tiles: FxMap::default(), known: None, overlays: vec![] } }
+    pub fn clear(&mut self) { self.tiles.clear(); self.known = None; self.overlays.clear() }
     fn row_mut(&mut self, y: i64) -> &mut [u8] {
         let (t, r) = (y.div_euclid(TILE as i64), y.rem_euclid(TILE as i64) as usize); let w = self.w;
         let tile = self.tiles.entry(t).or_insert_with(|| Tile { px: vec![0; w * TILE * 4] });
@@ -220,6 +257,10 @@ impl ScrollView {
     pub fn compose(&self, view_y: i64, h: usize) -> Vec<u8> {
         let mut out = vec![0u8; self.w * h * 4];
         for r in 0..h { if let Some(row) = self.row(view_y + r as i64) { out[r * self.w * 4..(r + 1) * self.w * 4].copy_from_slice(row) } }
+        for (_, d, px) in &self.overlays {
+            for rr in 0..d.h as usize { let y = d.y as i64 + rr as i64 - view_y; if y < 0 || y >= h as i64 { continue }
+                let o = (y as usize * self.w + d.x as usize) * 4; out[o..o + d.w as usize * 4].copy_from_slice(&px[rr * d.w as usize * 4..(rr + 1) * d.w as usize * 4]) }
+        }
         out
     }
 }

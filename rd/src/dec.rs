@@ -32,6 +32,17 @@ impl Canvas {
                 sv.blit(dst, &rgba); ap.rects.push((*dst, op.kind(), LAYER_BG))
             }
             Op::Copy { src: Src::Canvas { region, x, y, .. }, dst } if *region == crate::scroll::REGION => { sv.check(dst)?; sv.copy(*x, *y, dst); ap.rects.push((*dst, "Copy", LAYER_BG)) }
+            Op::Overlay { id, dst, ops } => {
+                sv.check(dst)?;
+                let mut buf = vec![0u8; (dst.w * dst.h * 4) as usize];
+                for o in ops { match o {
+                    Op::Fill { color, .. } => for p in buf.chunks_exact_mut(4) { p.copy_from_slice(&[color[0], color[1], color[2], 255]) },
+                    Op::Lit { enc, data, .. } => { let raw = lit::zstd_decode(data)?; let (w, h) = (dst.w as usize, dst.h as usize);
+                        buf = match enc { LitEnc::Palette => lit::palette_decode(&raw, w, h)?, LitEnc::Residual => lit::residual_decode(&raw, w, h)?, LitEnc::Raw => lit::raw_decode(&raw, w, h)? } }
+                    other => return Err(format!("Overlay 里不支持 {}", other.kind())),
+                } }
+                sv.overlays.retain(|o| o.0 != *id); sv.overlays.push((*id, *dst, buf)); ap.rects.push((*dst, "Overlay", LAYER_BG))
+            }
             other => return Err(format!("Scroll 区域不支持 {}", other.kind())),
         }
         Ok(())
@@ -77,6 +88,11 @@ impl Canvas {
         // Scroll 区域（内容坐标）的 Op 交给长画布
         if let Some(d) = op.dst() { if d.region == crate::scroll::REGION { return self.apply_scroll(op, ap) } }
         match op {
+            Op::OverlayDrop { id } => { if let Some(s) = self.scroll.as_mut() { s.overlays.retain(|o| o.0 != *id) } ap.rects.push((Dst { region: crate::scroll::REGION, x: 0, y: 0, w: 0, h: 0 }, "OverlayDrop", LAYER_BG)); return Ok(()) }
+            Op::Commit { id } => {
+                if let Some(s) = self.scroll.as_mut() { if let Some(i) = s.overlays.iter().position(|o| o.0 == *id) { let (_, d, px) = s.overlays.remove(i); s.blit(&d, &px) } }
+                return Ok(())
+            }
             Op::Clear { region } if *region == crate::scroll::REGION => { if let Some(s) = self.scroll.as_mut() { s.clear() } return Ok(()) }
             Op::Known { region, y_min, y_max, at_top, at_bottom, .. } if *region == crate::scroll::REGION => {
                 if let Some(s) = self.scroll.as_mut() { s.known = Some((*y_min, *y_max, *at_top, *at_bottom)) } return Ok(())

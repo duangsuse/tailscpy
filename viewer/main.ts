@@ -164,6 +164,10 @@ async function applyTx(body: Uint8Array) {
     if (r.k !== 'Verify') flashes.push({ ...r, t: performance.now() })
   }
   if (SC && t.known) { SC.known = t.known; if (SC.known[2] || SC.known[3]) clampView() }
+  if (SC && t.rects.some((r: any) => r.k === 'Overlay' || r.k === 'OverlayDrop')) {   // Overlay 表变了：重建要画在画布之上的瞬态块
+    const n = wasm.rd_overlays(); const list = JSON.parse(outText(n)); const mem = wasm.memory.buffer
+    SC.ovs = list.map((o: any) => { const c = new OffscreenCanvas(o.w, o.h); c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(mem, o.p, o.w * o.h * 4).slice(), o.w, o.h), 0, 0); return { ...o, c } })
+  }
   if (t.verify_fail.length) { S.verifyFail += t.verify_fail.length; console.warn('校验失败', t.verify_fail) }
   // 有损图片：wasm 不带 JPEG 解码，浏览器原生解（createImageBitmap）后写回画布
   for (const im of t.images) {
@@ -223,6 +227,7 @@ function drawScroll() {
     const s0 = Math.max(vy, t * TILE), s1 = Math.min(vy + h, (t + 1) * TILE)
     ctx.drawImage(c, 0, s0 - t * TILE, w, s1 - s0, x, y + s0 - vy, w, s1 - s0)
   }
+  for (const o of SC.ovs || []) ctx.drawImage(o.c, x + o.x, y + o.y - vy)   // Overlay 画在画布之上（20 §5）
   ctx.restore()
   sendView()
 }
