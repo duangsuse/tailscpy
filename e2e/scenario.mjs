@@ -88,7 +88,7 @@ async function runOnce(sc, pkg) {
     } else if (op === 'scrollEdge') {
       ctx.c ??= await mainScrollable(h); if (!ctx.c) return { log, marks, skip: '没有竖直滚动容器' }
       ctx.F ??= probeF(pkg) ?? await calibrate(h, ctx.c, S); if (!ctx.F) return { log, marks, skip: '容器不响应滚轮（需分步拖动回退）' }
-      await scrollBy(h, ctx.c, ctx.F, a * 30000, S)
+      await scrollBy(h, ctx.c, ctx.F, a * 30000, S, 300, true)
     } else if (op === 'back') { await h.ok({ cmd: 'mark', name: 'step:back' }); await h.ok({ cmd: 'back', settle: { ...S, settle_ms: 700, timeout_ms: 5000 }, stack: true }) }
     else if (op === 'type') await h.ok({ cmd: 'text', s: a, settle: S })
     else throw new Error('未知原语 ' + op)

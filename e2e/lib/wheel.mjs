@@ -29,10 +29,12 @@ export async function calibrate(h, c, settle) {
 }
 
 /** 往下滚 px 像素（负数 = 往回滚），按 ≤ chunk 一步，每步等静止。 */
-export async function scrollBy(h, c, F, px, settle, chunk = 300) {
-  let left = Math.abs(px); const sgn = px >= 0 ? -1 : 1   // 内容上移（往下看）= v 为负
+/** 滚 px 像素（分 chunk 步）。edge=true 时到边即停：连续两步画面没变化就认为到头（否则每步都要白等 settle 超时）。 */
+export async function scrollBy(h, c, F, px, settle, chunk = 300, edge = false) {
+  let left = Math.abs(px), still = 0; const sgn = px >= 0 ? -1 : 1   // 内容上移（往下看）= v 为负
   while (left > 0) {
     const n = Math.min(chunk, left); left -= n
-    await h.ok({ cmd: 'wheel', x: c.x, y: c.y, v: sgn * (n + 0.5) / F, settle })
+    const r = await h.ok({ cmd: 'wheel', x: c.x, y: c.y, v: sgn * (n + 0.5) / F, settle: edge ? { ...settle, timeout_ms: Math.min(settle?.timeout_ms ?? 1500, 1500) } : settle })
+    if (edge && r.settle && !r.settle.changed) { if (++still >= 2) break } else still = 0
   }
 }
