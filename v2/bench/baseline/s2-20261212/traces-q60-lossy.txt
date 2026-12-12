@@ -1,0 +1,25 @@
+InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744  161 帧   1935.4 KB  失败 0
+    有损: JPEG 713.0 KB（0 Mpx）守卫补发 131581 px，停稳补发 6 帧 486.8 KB；与真值不同 25327976 px·帧，这些像素 PSNR 26.3 dB
+InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731  148 帧   1110.5 KB  失败 0
+    有损: JPEG 385.1 KB（0 Mpx）守卫补发 51767 px，停稳补发 3 帧 246.4 KB；与真值不同 24158926 px·帧，这些像素 PSNR 27.3 dB
+InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711  237 帧   2366.1 KB  失败 0
+    有损: JPEG 868.7 KB（0 Mpx）守卫补发 239085 px，停稳补发 8 帧 627.4 KB；与真值不同 37016010 px·帧，这些像素 PSNR 25.8 dB
+InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651  201 帧   4693.2 KB  失败 0
+    有损: JPEG 1483.7 KB（3 Mpx）守卫补发 269289 px，停稳补发 9 帧 737.7 KB；与真值不同 31322530 px·帧，这些像素 PSNR 26.9 dB
+com.absinthe.libchecker/canvas/20261212-164852    185 帧    934.0 KB  失败 0
+com.absinthe.libchecker/drag3s/20261212-164840    117 帧    459.3 KB  失败 0
+com.absinthe.libchecker/fling/20261212-164819     349 帧   1232.6 KB  失败 0
+com.absinthe.libchecker/wheel/20261212-164804     142 帧    664.3 KB  失败 0
+com.android.settings/canvas/20261212-164619       944 帧   1311.6 KB  失败 0
+com.android.settings/drag3s/20261212-164557       724 帧   1198.9 KB  失败 0
+com.android.settings/fling/20261212-164533        672 帧   1262.2 KB  失败 0
+com.android.settings/wheel/20261212-164506        735 帧   1180.5 KB  失败 0
+de.szalkowski.activitylauncher/canvas/20261212-174111  186 帧   2840.2 KB  失败 0
+    有损: JPEG 11.0 KB（0 Mpx）守卫补发 58 px，停稳补发 2 帧 3.5 KB；与真值不同 57208 px·帧，这些像素 PSNR 24.7 dB
+de.szalkowski.activitylauncher/drag3s/20261212-174042  112 帧   1137.7 KB  失败 0
+    有损: JPEG 34.7 KB（0 Mpx）守卫补发 0 px，停稳补发 2 帧 3.6 KB；与真值不同 375538 px·帧，这些像素 PSNR 23.7 dB
+de.szalkowski.activitylauncher/fling/20261212-174053  264 帧   3204.9 KB  失败 0
+    有损: JPEG 15.9 KB（0 Mpx）守卫补发 35380 px，停稳补发 2 帧 3.6 KB；与真值不同 88745 px·帧，这些像素 PSNR 24.8 dB
+de.szalkowski.activitylauncher/wheel/20261212-174026  137 帧   1585.7 KB  失败 0
+    有损: JPEG 29.6 KB（0 Mpx）守卫补发 8506 px，停稳补发 4 帧 8.0 KB；与真值不同 319623 px·帧，这些像素 PSNR 25.2 dB
+| trace | 尺寸 | 帧 | 变化帧 | 总 KB | 帧字节 p50 | p90 | p99 | max | FRAME_REF | COPY 帧 % | COPY 行 | 池行 | 画布行 | 残差行 | 0px 失败 | 流哈希 |

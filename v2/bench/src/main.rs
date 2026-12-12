@@ -35,6 +35,16 @@ struct Res {
     hash: u64,
     enc_ms: Vec<f64>,
     us: [u64; 5],
+    us_m: [u64; 2],
+    est: [u64; 3],
+    /// S2：JPEG 字节、有损像素（发出时）、守卫补发像素、停稳补发帧数 / 字节；与真值不同的像素（只允许在照片区）与平方误差和。
+    lossy_bytes: u64,
+    lossy_px: u64,
+    guard_px: u64,
+    refine_frames: usize,
+    refine_bytes: u64,
+    diff_px: u64,
+    sq_err: f64,
 }
 
 fn fnv(h: &mut u64, b: &[u8]) {
@@ -77,6 +87,7 @@ fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
     let mut r = Res { name: tr.name.clone(), pkg: pkg.clone(), w: tr.w, h: tr.h, hash: 0xcbf29ce484222325, ..Default::default() };
     // 与 host 编码线程同一份配置 / 预设（hj-session::presets）
     let mut cfg = hj_session::presets::base_config(4, 3, true, true);
+    cfg.jpeg_ok = true; // 模拟会解 JPEG 的查看端；lossy_q 默认 0 = 不用
     let mut enc = Encoder::new(tr.w, tr.h, cfg);
     if presets { hj_session::presets::apply_preset(&mut enc, &pkg); }
     // HJ_PARAMS="key=val,key=val"：消融用，预设之后再覆盖
@@ -91,10 +102,27 @@ fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
     let mut rep = trace::Replay::new(tr);
     let mut spare: Vec<u32> = Vec::new();
     let mut i = 0u64;
+    let refine_ms = enc.params().iter().find(|p| p.key == "refine_ms").map_or(300, |p| p.val as u64);
+    let mut last_t: Option<u64> = None;
     while let Some((_seq, t)) = rep.advance().expect("trace 读取失败") {
         r.frames += 1;
         let px = rep.cur_px();
-        enc.set_time(clock.map_or(t as u64, |c| i * c));
+        let now = clock.map_or(t as u64, |c| i * c);
+        // 停稳补发：上一帧之后静止超过 refine_ms（host 的空闲定时器同样在这时调 refine）
+        if last_t.is_some_and(|l| now >= l + refine_ms) {
+            if let Some(e) = enc.refine() {
+                fid += 1;
+                let m = msg::frame(fid, 0, e.epoch, e.origin, &e.ops);
+                r.bytes += m.len() as u64;
+                r.refine_frames += 1;
+                r.refine_bytes += m.len() as u64;
+                r.lossy_bytes += e.stat.bytes[hj_codec::layer::LOSSY as usize] as u64;
+                fnv(&mut r.hash, &m);
+                if dec.apply_at(e.epoch, e.origin, &e.ops).is_err() || dec.hash() != e.hash { r.fails += 1; }
+            }
+        }
+        last_t = Some(now);
+        enc.set_time(now);
         enc.set_depth(1, 1);
         i += 1;
         let t0 = Instant::now();
@@ -136,11 +164,34 @@ fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
                 }
             }
             r.enc_ms.push(dt.as_secs_f64() * 1e3);
-            r.us[0] += e.stat.us_diff as u64; r.us[1] += e.stat.us_motion as u64; r.us[2] += e.stat.us_find as u64; r.us[3] += e.stat.us_resid as u64; r.us[4] += (dt.as_micros() as u64);
+            r.us[0] += e.stat.us_diff as u64; r.us[1] += e.stat.us_motion as u64; r.us[2] += e.stat.us_find as u64; r.us[3] += e.stat.us_resid as u64; r.us[4] += (dt.as_micros() as u64); for i in 0..3 { r.est[i] += e.stat.est[i]; } r.lossy_bytes += e.stat.bytes[hj_codec::layer::LOSSY as usize] as u64; r.lossy_px += e.stat.lossy_px; r.us_m[0] += e.stat.us_mirror as u64; r.us_m[1] += e.stat.us_guard as u64; r.guard_px += e.stat.guard_px;
             if flags & msg::RESET != 0 { dec.reset(); }
-            if dec.apply_at(e.epoch, e.origin, &e.ops).is_err() || dec.hash() != e.hash { r.fails += 1; }
+            if let Err(er) = dec.apply_at(e.epoch, e.origin, &e.ops) { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("DECODE ERR #{} {er}", i - 1); } }
+            else if dec.hash() != e.hash { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("HASH MISMATCH #{}", i - 1); } }
         }
+        if let Ok(d) = std::env::var("HJ_DUMP_A") {
+            // HJ_DUMP_A=<帧序号,…>：A 端画面（解码结果）写 $HJ_DUMP_DIR/<名>-<序号>-a.png，真值 -t.png
+            if d.split(',').any(|x| x.parse::<u64>().ok() == Some(i - 1)) {
+                let dir = std::env::var("HJ_DUMP_DIR").unwrap_or("/var/tmp/hjb/dump".into());
+                std::fs::create_dir_all(&dir).unwrap();
+                for (tag, buf) in [("a", dec.fb()), ("t", &px[..])] {
+                    let rgb: Vec<u8> = buf.iter().flat_map(|&p| [p as u8, (p >> 8) as u8, (p >> 16) as u8]).collect();
+                    png(&format!("{dir}/{}-{}-{tag}.png", r.name.replace('/', "_"), i - 1), tr.w, tr.h, &rgb);
+                }
+            }
+        }
+        // 正确性（规则 6：A 的画面对真值）：不同的像素只允许落在照片区（有损）；照片区以外一个都不许错
+        let mut bad_outside = false;
         if dec.fb() != &px[..] {
+            let mut bl = hj_codec::lossy::Blocks::new(&px, tr.w, tr.h);
+            for (k, (&a, &b)) in dec.fb().iter().zip(px.iter()).enumerate() {
+                if a == b { continue; }
+                if !bl.near(k % tr.w, k / tr.w) { bad_outside = true; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("OUTSIDE #{} at ({},{}) A={:08x} truth={:08x}", i - 1, k % tr.w, k / tr.w, a, b); } break; }
+                r.diff_px += 1;
+                for s in [0, 8, 16] { let d = ((a >> s) & 0xFF) as f64 - ((b >> s) & 0xFF) as f64; r.sq_err += d * d; }
+            }
+        }
+        if bad_outside {
             r.fails += 1;
             if std::env::var_os("HJ_DETAIL").is_some() {
                 let bad: Vec<usize> = (0..tr.h).filter(|&y| dec.fb()[y * tr.w..(y + 1) * tr.w] != px[y * tr.w..(y + 1) * tr.w]).collect();
@@ -182,8 +233,13 @@ fn main() {
         t.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let q = |f: f64| t.get(((t.len().max(1) - 1) as f64 * f) as usize).copied().unwrap_or(0.0);
         let _ = writeln!(timing, "  {:?}: {{\"enc_ms_p50\":{:.2},\"enc_ms_p90\":{:.2},\"enc_ms_max\":{:.2}}},", r.name, q(0.5), q(0.9), q(1.0));
-        if std::env::var_os("HJ_USEC").is_some() { let n = r.changed.max(1) as u64; eprintln!("  µs/帧 平均: 比较+哈希 {} 位移段(含find) {} 其中find {} 残差 {} 总 {}", r.us[0] / n, r.us[1] / n, r.us[2] / n, r.us[3] / n, r.us[4] / n); }
+        if r.est[0] > 0 { eprintln!("  JPEG 估算: 总 {} KB，其中大图片类字面量 {} KB → q60 {} KB / q85 {} KB", r.bytes / 1024, r.est[0] / 1024, r.est[1] / 1024, r.est[2] / 1024); }
+        if std::env::var_os("HJ_USEC").is_some() { let n = r.changed.max(1) as u64; eprintln!("  µs/帧 平均: 比较+哈希 {} 位移段(含find) {} 其中find {} 残差 {} 总 {}（镜像 {} 守卫 {}）", r.us[0] / n, r.us[1] / n, r.us[2] / n, r.us[3] / n, r.us[4] / n, r.us_m[0] / n, r.us_m[1] / n); }
         eprintln!("{:48} {:4} 帧 {:8.1} KB  失败 {}", r.name, r.frames, r.bytes as f64 / 1e3, r.fails);
+        if r.lossy_px > 0 || r.diff_px > 0 {
+            let psnr = if r.sq_err > 0.0 { 10.0 * (255.0f64 * 255.0 * 3.0 * r.diff_px as f64 / r.sq_err).log10() } else { f64::INFINITY };
+            eprintln!("    有损: JPEG {:.1} KB（{} Mpx）守卫补发 {} px，停稳补发 {} 帧 {:.1} KB；与真值不同 {} px·帧，这些像素 PSNR {:.1} dB", r.lossy_bytes as f64 / 1e3, r.lossy_px / 1_000_000, r.guard_px, r.refine_frames, r.refine_bytes as f64 / 1e3, r.diff_px, psnr);
+        }
         results.push((r, (q(0.5), q(0.9), q(1.0))));
     }
     timing.push_str("  \"_\": 0\n}\n");

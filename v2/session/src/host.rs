@@ -583,11 +583,13 @@ impl Host {
         let srv = self;
         let mut layer_tick = 0u32;
         // 图片类字面量的可逆变换要客户端支持（握手时声明 Lit::ZstdXform）
-        let (xform, delta) = {
+        let (xform, delta, jpeg) = {
             let caps = conn.lit_caps.lock().unwrap();
-            (caps.contains(&Lit::ZstdXform), caps.contains(&Lit::ZstdDelta))
+            (caps.contains(&Lit::ZstdXform), caps.contains(&Lit::ZstdDelta), caps.contains(&Lit::Jpeg))
         };
-        let enc = Encoder::new(s.w, s.h, presets::base_config(srv.cfg.hist, srv.cfg.zstd_level, xform, delta));
+        let mut cfg = presets::base_config(srv.cfg.hist, srv.cfg.zstd_level, xform, delta);
+        cfg.jpeg_ok = jpeg;
+        let enc = Encoder::new(s.w, s.h, cfg);
         let interval = Duration::from_micros(1_000_000 / s.fps as u64);
         let mut p = Pump { host: srv, conn, s, enc, fid: 0, last_enc: Instant::now() - interval, next_at: Instant::now(), fm: FrameMarks::default(), enc_start: 0 };
         // 参数：预设（按 App） → 全局覆盖 → 分 App 覆盖（用户显式设的优先）
@@ -659,8 +661,18 @@ impl Host {
                 }
                 continue;
             }
-            let (seq, at, fm) = match srv.cap.take(last_seq, &mut spare, &s.stop, &s.poke, p.next_at) {
+            // S2：有损区还没补发高质量 → 静止 refine_ms 后醒来补发
+            let idle = p.enc.refine_due().map(|ms| p.last_enc + Duration::from_millis(ms));
+            let (seq, at, fm) = match srv.cap.take(last_seq, &mut spare, &s.stop, &s.poke, p.next_at, idle) {
                 Take::Frame(seq, at, fm) => (seq, at, fm),
+                Take::Idle => {
+                    let t = Instant::now();
+                    let e = p.enc.refine();
+                    if !p.send(e, 0, t, t) {
+                        break;
+                    }
+                    continue;
+                }
                 Take::Wake | Take::Stop => continue,
             };
             {

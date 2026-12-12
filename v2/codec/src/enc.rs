@@ -45,11 +45,25 @@ pub struct Config {
     pub approx_milli: u32,
     /// 整行投票找不到位移时退回逐格投票（贵：每格一张哈希表）。
     pub cell_vote: bool,
+    /// S2 有损图片：查看端会解 JPEG 字面量（`Lit::Jpeg`，握手声明）。没有这个能力时 `lossy_q` 不生效。
+    pub jpeg_ok: bool,
+    /// 照片块用 JPEG 的质量（0 = 关，全无损）。
+    pub lossy_q: u8,
+    /// 停稳后对有损区补发一次高质量 JPEG 的质量（0 = 不补发）。
+    pub refine_q: u8,
+    /// 画面静止多久（ms）后补发高质量。
+    pub refine_ms: u64,
+    /// 停稳补发只补块内均方误差（每通道）超过它的块：已补发过的块误差小，不重复补。
+    pub refine_mse: u32,
+    /// 照片区最少几个 16×16 块（太小的不值得有损）。
+    pub lossy_min_blk: usize,
+    /// 只统计：图片类字面量换 JPEG 的字节估算（不改输出）。
+    pub jpeg_est: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { hist: 4, zstd_level: 3, motion: true, pool_bytes: 64 << 20, retain_gap_ms: 150, page_stable_ms: 120, canvas: true, canvas_min_rows: 4, shift_rounds: 3, min_votes: 24, min_seg: 16, edge_copy: true, xform: true, cell_copy: true, cell_min_seg: 8, lit_try_both: true, block_copy: true, delta_lit: false, approx_milli: 0, cell_vote: true }
+        Self { hist: 4, zstd_level: 3, motion: true, pool_bytes: 64 << 20, retain_gap_ms: 150, page_stable_ms: 120, canvas: true, canvas_min_rows: 4, shift_rounds: 3, min_votes: 24, min_seg: 16, edge_copy: true, xform: true, cell_copy: true, cell_min_seg: 8, lit_try_both: true, block_copy: true, delta_lit: false, approx_milli: 0, cell_vote: true, jpeg_est: false, jpeg_ok: false, lossy_q: 60, refine_q: 85, refine_ms: 300, refine_mse: 20, lossy_min_blk: 12 }
     }
 }
 
@@ -110,6 +124,15 @@ pub struct FrameStat {
     pub edge_copy_rows: u32,
     /// 残差矩形横向位移 COPY 搬了多少像素。
     pub block_copy_px: u64,
+    /// 估算（`jpeg_est`）：≥32×32 的图片类字面量现在的字节、JPEG q60 / q85 的字节。
+    pub est: [u64; 3],
+    /// S2：JPEG 发的像素数；守卫补发（照片区以外与真值不同）的像素数；这帧是停稳后的高质量补发。
+    pub lossy_px: u64,
+    pub guard_px: u64,
+    /// S2 计时（µs）：镜像执行本帧操作流；镜像对真值比较 + 守卫。
+    pub us_mirror: u32,
+    pub us_guard: u32,
+    pub refine: bool,
     pub lit_edge_px: u64,
     pub lit_edge_bytes: u32,
     /// 各层写出的操作流字节数，下标 = `layer::*`（0 是 FRAME_REF）。
@@ -169,6 +192,13 @@ pub struct Encoder {
     bounds: Vec<usize>,
     /// 上一帧认出了滚动（有 COPY）：正在滚动中才值得用逐格投票兜底。
     moving: bool,
+    /// S2：A 的帧缓冲的**逐位镜像**（把自己发出的操作流再解一遍）。有损像素经 COPY / 池 / 历史帧怎么流转都不用另记：
+    /// 镜像就是 A。帧哈希取镜像的；照片区以外与真值不同的像素当帧无损补发（守卫）。None = 这个会话没开有损。
+    mirror: Option<crate::Decoder>,
+    /// 本帧发出的 JPEG 字面量（操作流片段）：第一次用有损时据此把镜像补到本帧（懒建）。
+    frame_jpeg: Vec<u8>,
+    /// 有损区已按高质量补发过，画面变之前不再补。
+    refined: bool,
 }
 
 /// 滚动画布：内容坐标 `cy = 屏幕行 + o`。每个跨度 = 池里某条带的一段（条带第 `sr` 行起、`n` 行）放在内容坐标 `start` 起。
@@ -456,7 +486,7 @@ type Copy = [usize; 6];
 impl Encoder {
     pub fn new(w: usize, h: usize, cfg: Config) -> Self {
         let zs = zstd::bulk::Compressor::new(cfg.zstd_level).expect("zstd");
-        let mut e = Self { w, h, cfg, hist: VecDeque::new(), own: Vec::new(), rgb: Vec::new(), scratch: Vec::new(), zs, pool: Pool::default(), now_ms: 0, last_move_ms: None, since_ms: None, depth: 0, tag_depth: 0, canvas: Canvas::default(), epoch: 0, pending_drops: Vec::new(), bounds: cell_bounds(w), moving: false };
+        let mut e = Self { w, h, cfg, hist: VecDeque::new(), own: Vec::new(), rgb: Vec::new(), scratch: Vec::new(), zs, pool: Pool::default(), now_ms: 0, last_move_ms: None, since_ms: None, depth: 0, tag_depth: 0, canvas: Canvas::default(), epoch: 0, pending_drops: Vec::new(), bounds: cell_bounds(w), moving: false, mirror: None, frame_jpeg: Vec::new(), refined: true };
         e.reset();
         e
     }
@@ -475,6 +505,8 @@ impl Encoder {
         self.last_move_ms = None;
         self.moving = false;
         self.since_ms = None;
+        self.mirror = None;
+        self.refined = true;
         let f = vec![BLACK; self.w * self.h];
         let (full, rows, cells) = hash_rows(&f, self.w, &self.bounds);
         self.own = vec![layer::NONE; self.w * self.h];
@@ -533,11 +565,21 @@ impl Encoder {
             p("cell_vote", "整行投票无果时逐格投票（贵）", "滚动", c.cell_vote as u8 as f64, 0.0, 1.0, 1.0),
             p("lit_try_both", "图片类字面量：两种编码取小", "编码", c.lit_try_both as u8 as f64, 0.0, 1.0, 1.0),
             p("zstd_level", "字面量 zstd 级别", "编码", c.zstd_level as f64, 1.0, 19.0, 1.0),
+            p("lossy_q", "有损图片 JPEG 质量（0=关，全无损；会话开始时生效）", "有损", c.lossy_q as f64, 0.0, 95.0, 5.0),
+            p("refine_q", "停稳后补发高质量（0=不补）", "有损", c.refine_q as f64, 0.0, 95.0, 5.0),
+            p("refine_ms", "静止多久后补发 ms", "有损", c.refine_ms as f64, 50.0, 3000.0, 50.0),
+            p("refine_mse", "补发：块均方误差超过才补", "有损", c.refine_mse as f64, 0.0, 400.0, 5.0),
+            p("lossy_min_blk", "照片区最少 16×16 块数", "有损", c.lossy_min_blk as f64, 1.0, 64.0, 1.0),
         ]
     }
 
     /// 设置一项（越界会夹到范围内）。返回 false = 没有这个 key。
     pub fn set_param(&mut self, key: &str, v: f64) -> bool {
+        if key == "jpeg_est" {
+            // 调试用，不进参数表
+            self.cfg.jpeg_est = v >= 0.5;
+            return true;
+        }
         let Some(p) = self.params().into_iter().find(|p| p.key == key) else { return false };
         let v = v.clamp(p.min, p.max);
         let c = &mut self.cfg;
@@ -562,6 +604,11 @@ impl Encoder {
             "approx_milli" => c.approx_milli = v as u32,
             "cell_vote" => c.cell_vote = v >= 0.5,
             "lit_try_both" => c.lit_try_both = v >= 0.5,
+            "lossy_q" => c.lossy_q = v as u8,
+            "refine_q" => c.refine_q = v as u8,
+            "refine_ms" => c.refine_ms = v as u64,
+            "lossy_min_blk" => c.lossy_min_blk = v as usize,
+            "refine_mse" => c.refine_mse = v as u32,
             "zstd_level" => {
                 c.zstd_level = v as i32;
                 self.zs = zstd::bulk::Compressor::new(c.zstd_level).expect("zstd");
@@ -598,7 +645,134 @@ impl Encoder {
     /// 全层打开时：操作流执行后 A 的画面 == cur（0px）。有层被关时：A 的画面 = 只执行开着的层的操作之后的结果，
     /// 镜像（历史环队尾）记的是这个真实结果，不是 cur；差异留在 `pending`，层重新打开后补齐。
     pub fn encode(&mut self, cur: Vec<u32>) -> (Option<Encoded>, Option<Vec<u32>>) {
-        let Self { w, h, cfg, hist, own, rgb, scratch, zs, pool, now_ms, last_move_ms, since_ms, depth, tag_depth, canvas, epoch, pending_drops, bounds, moving } = self;
+        self.frame_jpeg.clear();
+        let (e, rec) = self.encode_inner(cur);
+        (e.map(|e| self.mirror_and_guard(e)), rec)
+    }
+
+    /// S2：把这帧的操作流在镜像上执行（= A 的画面），照片区以外与真值不同的像素补无损字面量，帧哈希换成镜像的。
+    fn mirror_and_guard(&mut self, mut e: Encoded) -> Encoded {
+        let (w, h) = (self.w, self.h);
+        let t0 = std::time::Instant::now();
+        let fresh = self.mirror.is_none();
+        if self.mirror.is_none() {
+            if self.frame_jpeg.is_empty() {
+                return e;
+            }
+            // 懒建：到上一帧为止没有任何有损像素 → A == 真值。用（含本帧的）真值历史与池建镜像，再把本帧的 JPEG 贴上
+            // （本帧的 JPEG 矩形与别的字面量不重叠，COPY 也搬不到有损像素——之前没有）。
+            let hist = self.hist.iter().map(|e| (e.px.clone(), e.o)).collect();
+            let pool = self.pool.strips.iter().map(|(&id, s)| (id, s.px.clone())).collect();
+            let mut m = crate::Decoder::from_state(w, h, self.cfg.hist.max(2), hist, pool, e.epoch);
+            m.patch_top(&self.frame_jpeg).expect("镜像贴 JPEG 失败");
+            self.mirror = Some(m);
+        } else {
+            let cur = &self.hist.back().unwrap().px;
+            self.mirror.as_mut().unwrap().apply_mirror(e.epoch, e.origin, &e.ops, cur).expect("镜像解自己的操作流失败");
+        }
+        e.stat.us_mirror = t0.elapsed().as_micros() as u32;
+        let t1 = std::time::Instant::now();
+        let m = self.mirror.as_mut().unwrap();
+        let cur = &self.hist.back().unwrap().px;
+        // 只查本帧镜像被写过的行（外扩 2 块：邻块内容变了，照片区判定可能跟着变）；没写过的像素 A 不变、真值也不变，上一帧查过了
+        let rows = if fresh {
+            0..h
+        } else {
+            match m.dirty {
+                Some([_, y0, _, y1]) => (y0 as usize).saturating_sub(2 * crate::lossy::BLK)..(y1 as usize + 2 * crate::lossy::BLK).min(h),
+                None => 0..0,
+            }
+        };
+        if m.fb()[rows.start * w..rows.end * w] != cur[rows.start * w..rows.end * w] {
+            let mut bl = crate::lossy::Blocks::new(cur, w, h);
+            let fix = crate::lossy::guard_rects(m.fb(), cur, w, h, &mut bl, rows.clone());
+            if !fix.is_empty() {
+                let mut ops = Vec::new();
+                for r in &fix {
+                    lit_lossless(&mut ops, &mut self.rgb, &mut self.zs, cur, w, *r);
+                }
+                m.patch_top(&ops).expect("镜像补丁失败");
+                e.stat.guard_px += fix.iter().map(|r| (r[2] * r[3]) as u64).sum::<u64>();
+                e.stat.bytes[layer::LIT_UI as usize] += ops.len() as u32;
+                e.ops.extend_from_slice(&ops);
+                if std::env::var_os("HJ_GUARD_DBG").is_some() {
+                    let again = crate::lossy::guard_rects(m.fb(), cur, w, h, &mut bl, 0..h);
+                    eprintln!("guard fix {:?} again {:?}", &fix[..fix.len().min(3)], &again[..again.len().min(3)]);
+                }
+            }
+        }
+        e.stat.us_guard = t1.elapsed().as_micros() as u32;
+        if e.stat.lossy_px > 0 {
+            self.refined = false;
+        }
+        e.hash = m.hash();
+        e
+    }
+
+    /// S2：画面静止 `refine_ms` 之后调用（session 的空闲定时 / bench 的帧间隔）。有损区还没补发过高质量就补一次：
+    /// 镜像与真值不同的区域（都在照片区里，守卫保证）按块对齐的外框发 `refine_q` 的 JPEG。没有要发的返回 None。
+    /// 有损区还没补发高质量：静止多久（ms）后该调 `refine`。None = 不用调。
+    pub fn refine_due(&self) -> Option<u64> {
+        (!self.refined && self.cfg.refine_q > 0 && self.mirror.is_some()).then_some(self.cfg.refine_ms)
+    }
+
+    pub fn refine(&mut self) -> Option<Encoded> {
+        if self.refined || self.cfg.refine_q == 0 || self.mirror.is_none() {
+            return None;
+        }
+        self.refined = true;
+        let (w, h) = (self.w, self.h);
+        let m = self.mirror.as_mut().unwrap();
+        let top = self.hist.back().unwrap();
+        let cur = &top.px;
+        if m.fb() == &cur[..] {
+            return None;
+        }
+        // 不同像素所在的块 → 连通分量外框
+        let (bw, bh) = (w.div_ceil(crate::lossy::BLK), h.div_ceil(crate::lossy::BLK));
+        // 每块的平方误差和：已经补发过高质量（只是被滚动搬了位置）的块误差小，不再补
+        let mut err = vec![0u64; bw * bh];
+        let fb = m.fb();
+        for y in 0..h {
+            let (a, b) = (&fb[y * w..(y + 1) * w], &cur[y * w..(y + 1) * w]);
+            if a == b {
+                continue;
+            }
+            for x in 0..w {
+                if a[x] != b[x] {
+                    let (p, q) = (rgb_of(a[x]), rgb_of(b[x]));
+                    let e: i32 = (0..3).map(|k| (p[k] as i32 - q[k] as i32).pow(2)).sum();
+                    err[(y / crate::lossy::BLK) * bw + x / crate::lossy::BLK] += e as u64;
+                }
+            }
+        }
+        let lim = self.cfg.refine_mse as u64 * 3 * (crate::lossy::BLK * crate::lossy::BLK) as u64;
+        let diff: Vec<bool> = err.iter().map(|&e| e > lim).collect();
+        let rects = crate::lossy::block_components(&diff, bw, bh, w, h);
+        let mut ops = Vec::new();
+        let mut stat = FrameStat::default();
+        for r in rects {
+            lit_jpeg(&mut ops, &mut self.rgb, cur, w, r, self.cfg.refine_q);
+            stat.lossy_px += (r[2] * r[3]) as u64;
+        }
+        stat.bytes[layer::LOSSY as usize] = ops.len() as u32;
+        stat.refine = true;
+        let (o, epoch) = (top.o, self.epoch);
+        // 真值没变：历史环再压一份同样的画面（A 那边也会多一帧历史），FRAME_REF 的回溯距离两边一致
+        let e = Entry { o: top.o, hash: top.hash, px: top.px.clone(), full: top.full.clone(), rows: top.rows.clone(), cells: top.cells.clone() };
+        self.hist.push_back(e);
+        if self.hist.len() > self.cfg.hist.max(2) {
+            self.hist.pop_front();
+        }
+        let e = Encoded { ops, hash: 0, stat, origin: o, epoch };
+        let e = self.mirror_and_guard(e);
+        self.refined = true;
+        Some(e)
+    }
+
+    fn encode_inner(&mut self, cur: Vec<u32>) -> (Option<Encoded>, Option<Vec<u32>>) {
+        let lossy_q = if self.cfg.jpeg_ok { self.cfg.lossy_q } else { 0 };
+        let Self { w, h, cfg, hist, own, rgb, scratch, zs, pool, now_ms, last_move_ms, since_ms, depth, tag_depth, canvas, epoch, pending_drops, bounds, moving, frame_jpeg, .. } = self;
         let (w, h) = (*w, *h);
         assert_eq!(cur.len(), w * h, "帧尺寸不符");
         let t_start = std::time::Instant::now();
@@ -824,6 +998,33 @@ impl Encoder {
         // 滚动条滑块之类：矩形里每一行都是单一颜色、颜色只变几次，拆成几条纯色矩形（FILL 十几字节，比 zstd 字面量省）
         let rect_list: Vec<[usize; 4]> = rect_list.into_iter().flat_map(|r| split_uniform_rows(&cur, w, r)).collect();
         let lit_base = Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w };
+        // S2：照片区切出来发 JPEG，剩下的照旧
+        let rect_list = if lossy_q > 0 {
+            let mut bl = crate::lossy::Blocks::new(&cur, w, h);
+            let mut out = Vec::new();
+            for r in rect_list {
+                let ph = crate::lossy::photo_rects(&mut bl, r, cfg.lossy_min_blk);
+                for p in &ph {
+                    let before = ops.len();
+                    lit_jpeg(&mut ops, rgb, &cur, w, *p, lossy_q);
+                    frame_jpeg.extend_from_slice(&ops[before..]);
+                    stat.bytes[layer::LOSSY as usize] += (ops.len() - before) as u32;
+                    stat.lossy_px += (p[2] * p[3]) as u64;
+                    stat.lits += 1;
+                    for r in 0..p[3] {
+                        own[(p[1] + r) * w + p[0]..][..p[2]].fill(layer::LOSSY);
+                    }
+                }
+                if ph.is_empty() {
+                    out.push(r);
+                } else {
+                    out.extend(crate::lossy::subtract(r, &ph));
+                }
+            }
+            out
+        } else {
+            rect_list
+        };
         for [x, y, rw, rh] in rect_list {
             let first = cur[y * w + x];
             let solid = (y..y + rh).all(|r| cur[r * w + x..][..rw].iter().all(|&p| p == first));
@@ -893,6 +1094,14 @@ impl Encoder {
                 stat.lit_px += (rw * rh) as u64;
             }
             stat.bytes[kind as usize] += (ops.len() - before) as u32;
+            if cfg.jpeg_est && kind == layer::LIT_IMG && rw >= 32 && rh >= 32 {
+                stat.est[0] += (ops.len() - before) as u64;
+                for (i, q) in [(1, 60u8), (2, 85)] {
+                    let mut out = Vec::new();
+                    jpeg_encoder::Encoder::new(&mut out, q).encode(&rgb[..rw * rh * 3], rw as u16, rh as u16, jpeg_encoder::ColorType::Rgb).unwrap();
+                    stat.est[i] += out.len() as u64 + 12;
+                }
+            }
             let (elo, ehi) = band(w);
             if !solid && (x + rw <= elo || x >= ehi) {
                 stat.lit_edge_px += (rw * rh) as u64;
@@ -1749,4 +1958,38 @@ fn pool_match(pool: &Pool, hc: &[u64], cur: &[u32], w: usize, h: usize, dirty: &
         out.push((id, sy, n, dy));
     }
     out
+}
+
+/// 无损字面量（zstd，不做变换 / 增量）：守卫补发用。
+fn lit_lossless(ops: &mut Vec<u8>, rgb: &mut Vec<u8>, zs: &mut zstd::bulk::Compressor<'static>, cur: &[u32], w: usize, [x, y, rw, rh]: [usize; 4]) {
+    fill_rgb(rgb, cur, w, [x, y, rw, rh]);
+    let z = zs.compress(&rgb[..]).expect("zstd 压缩");
+    ops.push(op::LIT);
+    for v in [x, y, rw, rh, z.len() + 1] {
+        put_varint(ops, v as u32);
+    }
+    ops.push(op::LIT_ZSTD);
+    ops.extend_from_slice(&z);
+}
+
+/// 有损字面量（JPEG）。
+fn lit_jpeg(ops: &mut Vec<u8>, rgb: &mut Vec<u8>, cur: &[u32], w: usize, [x, y, rw, rh]: [usize; 4], q: u8) {
+    fill_rgb(rgb, cur, w, [x, y, rw, rh]);
+    let z = crate::jpeg::encode(&rgb[..], rw, rh, q);
+    ops.push(op::LIT);
+    for v in [x, y, rw, rh, z.len() + 1] {
+        put_varint(ops, v as u32);
+    }
+    ops.push(op::LIT_JPEG);
+    ops.extend_from_slice(&z);
+}
+
+fn fill_rgb(rgb: &mut Vec<u8>, cur: &[u32], w: usize, [x, y, rw, rh]: [usize; 4]) {
+    rgb.resize(rw * rh * 3, 0);
+    for r in 0..rh {
+        let dst = &mut rgb[r * rw * 3..(r + 1) * rw * 3];
+        for (d, &p) in dst.chunks_exact_mut(3).zip(&cur[(y + r) * w + x..][..rw]) {
+            d.copy_from_slice(&rgb_of(p));
+        }
+    }
 }

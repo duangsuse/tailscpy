@@ -705,7 +705,7 @@ fn protocol_md_lists_every_tunable() {
         assert_eq!(r[5], p.group, "{} 组", p.key);
     }
     // 反过来：表里不能有代码里已经没有的参数（只看带「组」列的行，即前 6 列都有内容的）
-    for r in rows.iter().filter(|r| r.len() == 8 && ["缓存", "滚动", "编码"].contains(&r[5])) {
+    for r in rows.iter().filter(|r| r.len() == 8 && ["缓存", "滚动", "编码", "有损"].contains(&r[5])) {
         assert!(params.iter().any(|p| format!("`{}`", p.key) == r[1]), "PROTOCOL.md 里有已不存在的参数 {}", r[1]);
     }
 }
@@ -771,4 +771,72 @@ fn edge_copy_with_scrolling_content_stays_zero_px() {
         }
         rt(&mut e, &mut d, f);
     }
+}
+
+/// 内容坐标 (x, cy) 处的“照片”像素：平滑渐变 + 确定性噪声，三通道各不相关（不在任何两色线段上）。
+fn photo_px(x: usize, cy: usize) -> u32 {
+    let n = |k: usize| ((x * 7919 + cy * 104729 + k * 31) % 61) as i32 - 30;
+    let c = |v: i32| v.clamp(0, 255) as u8;
+    pix(c((x * 255 / W) as i32 + n(1)), c(((cy * 3) % 256) as i32 + n(2)), c(128 + ((x + cy) % 97) as i32 + n(3)))
+}
+
+/// 页面滚动 off 行；内容坐标 [200, 420) × [40, 260) 是一张照片。
+fn photo_screen(off: usize) -> Vec<u32> {
+    let mut f = screen(off);
+    for y in 56..H {
+        let cy = off + y;
+        if (200..420).contains(&cy) {
+            for x in 40..260 {
+                f[y * W + x] = photo_px(x, cy);
+            }
+        }
+    }
+    f
+}
+
+#[test]
+fn lossy_photo_only_and_mirror_hash() {
+    let mut cfg = Config::default();
+    cfg.jpeg_ok = true;
+    cfg.lossy_q = 60;
+    let mut enc = Encoder::new(W, H, cfg);
+    let mut dec = Decoder::new(W, H, 4);
+    let mut lossy_bytes = 0;
+    let check = |dec: &Decoder, truth: &[u32]| {
+        let mut bl = hj_codec::lossy::Blocks::new(truth, W, H);
+        let mut diff = 0;
+        for (k, (a, b)) in dec.fb().iter().zip(truth).enumerate() {
+            if a != b {
+                diff += 1;
+                assert!(bl.near(k % W, k / W), "照片区以外不同 ({}, {})", k % W, k / W);
+            }
+        }
+        diff
+    };
+    let mut t = 0;
+    for off in [0usize, 0, 12, 24, 36, 48, 60, 60] {
+        let f = photo_screen(off);
+        t += 33;
+        enc.set_time(t);
+        let (e, _) = enc.encode(f.clone());
+        if let Some(e) = e {
+            lossy_bytes += e.stat.bytes[layer::LOSSY as usize];
+            dec.apply_at(e.epoch, e.origin, &e.ops).unwrap();
+            assert_eq!(dec.hash(), e.hash, "A 的哈希 ≠ 镜像");
+        }
+        check(&dec, &f);
+    }
+    assert!(lossy_bytes > 0, "没发 JPEG");
+    let before = check(&dec, &photo_screen(60));
+    assert!(before > 0, "照片应当是有损的");
+    // 停稳补发：误差变小，哈希仍一致；再补一次没有东西
+    let r = enc.refine().expect("应当补发");
+    dec.apply_at(r.epoch, r.origin, &r.ops).unwrap();
+    assert_eq!(dec.hash(), r.hash);
+    check(&dec, &photo_screen(60));
+    assert!(enc.refine().is_none());
+    // 关掉能力：同样的画面全无损
+    let mut enc = Encoder::new(W, H, Config { lossy_q: 60, ..Config::default() });
+    let (e, _) = enc.encode(photo_screen(0));
+    assert_eq!(e.unwrap().stat.bytes[layer::LOSSY as usize], 0);
 }

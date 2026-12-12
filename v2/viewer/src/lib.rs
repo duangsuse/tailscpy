@@ -238,7 +238,7 @@ pub unsafe extern "C" fn hj_hello(token: *const u8, name: *const u8, name_len: u
             version: VERSION,
             token: t,
             name,
-            caps: Caps { video: vec![], lit: vec![Lit::Zstd, Lit::ZstdXform, Lit::ZstdDelta], datagram: false },
+            caps: Caps { video: vec![], lit: vec![Lit::Zstd, Lit::ZstdXform, Lit::ZstdDelta, Lit::Jpeg], datagram: false },
         }))
     });
 }

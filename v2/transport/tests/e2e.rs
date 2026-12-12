@@ -394,7 +394,7 @@ fn layer_list_is_read_only() {
 
     debug(&mut c, 10, DebugCmd::List);
     let Ok(Res::LayerList(l)) = recv_res(&mut c, 10) else { panic!() };
-    assert_eq!(l.len(), 6, "六个合成层");
+    assert_eq!(l.len(), 7, "七个合成层（S2 加了 lossy-image）");
     assert_eq!(l.iter().map(|x| x.px).sum::<u64>() as usize, W * H, "每个像素都有归属");
     // 层名稳定（页面把它们映射成中文）
     assert_eq!(l[0].name, "history");

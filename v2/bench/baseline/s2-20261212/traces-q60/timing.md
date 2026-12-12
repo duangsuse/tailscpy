@@ -1,0 +1,17 @@
+编码耗时（本机墙钟，不参与确定性，也写在 timing.json）：
+- InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744: p50 4.97 / p90 7.85 / max 20.79 ms
+- InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731: p50 5.25 / p90 7.19 / max 27.72 ms
+- InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711: p50 5.19 / p90 8.06 / max 22.73 ms
+- InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651: p50 5.25 / p90 11.26 / max 96.34 ms
+- com.absinthe.libchecker/canvas/20261212-164852: p50 2.36 / p90 3.94 / max 12.37 ms
+- com.absinthe.libchecker/drag3s/20261212-164840: p50 1.82 / p90 3.31 / max 11.27 ms
+- com.absinthe.libchecker/fling/20261212-164819: p50 2.12 / p90 3.21 / max 10.96 ms
+- com.absinthe.libchecker/wheel/20261212-164804: p50 2.16 / p90 3.43 / max 18.34 ms
+- com.android.settings/canvas/20261212-164619: p50 0.46 / p90 1.60 / max 11.33 ms
+- com.android.settings/drag3s/20261212-164557: p50 0.47 / p90 1.63 / max 6.85 ms
+- com.android.settings/fling/20261212-164533: p50 0.55 / p90 2.24 / max 6.62 ms
+- com.android.settings/wheel/20261212-164506: p50 0.49 / p90 1.71 / max 5.83 ms
+- de.szalkowski.activitylauncher/canvas/20261212-174111: p50 5.08 / p90 7.12 / max 90.28 ms
+- de.szalkowski.activitylauncher/drag3s/20261212-174042: p50 3.81 / p90 5.36 / max 9.89 ms
+- de.szalkowski.activitylauncher/fling/20261212-174053: p50 4.62 / p90 7.97 / max 172.81 ms
+- de.szalkowski.activitylauncher/wheel/20261212-174026: p50 5.74 / p90 9.38 / max 67.03 ms

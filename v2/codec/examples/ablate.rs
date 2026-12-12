@@ -73,6 +73,7 @@ struct Out {
     total: usize,
     changed: usize,
     per_layer: [usize; layer::N],
+    lossy_diff_px: u64,
     times: Vec<f64>,
     dec_times: Vec<f64>,
     by_kind: BTreeMap<String, (usize, usize, usize)>, // 帧数 / 字节 / PNG 字节
@@ -89,6 +90,7 @@ fn run_all(frames: &[Frames], cases: &[(String, (bool, usize, bool, bool, i32))]
         total: 0,
         changed: 0,
         per_layer: [0; layer::N],
+        lossy_diff_px: 0,
         times: Vec::new(),
         dec_times: Vec::new(),
         by_kind: BTreeMap::new(),
@@ -150,7 +152,28 @@ fn run_all(frames: &[Frames], cases: &[(String, (bool, usize, bool, bool, i32))]
                     assert_eq!(d.hash(), e.hash, "哈希不一致");
                 }
             }
-            assert!(d.fb() == &px[..], "{}:{:04} 解码后与原图不同", f.app, f.seq);
+            // `HJ_REFINE=1`：每帧之后都当作停稳，补发高质量（步进语料每帧之间都是静止的；上限估计）
+            if std::env::var_os("HJ_REFINE").is_some() {
+                if let Some(r) = e.refine() {
+                    o.total += r.ops.len();
+                    bytes += r.ops.len();
+                    for (j, b) in r.stat.bytes.iter().enumerate() {
+                        o.per_layer[j] += *b as usize;
+                    }
+                    d.apply_at(r.epoch, r.origin, &r.ops).unwrap();
+                    assert_eq!(d.hash(), r.hash, "补发哈希不一致");
+                }
+            }
+            // 正确性：不同的像素只允许在照片区（有损）
+            if d.fb() != &px[..] {
+                let mut bl = hj_codec::lossy::Blocks::new(&px, f.w, f.h);
+                for (k, (a, b)) in d.fb().iter().zip(px.iter()).enumerate() {
+                    if a != b {
+                        o.lossy_diff_px += 1;
+                        assert!(bl.near(k % f.w, k / f.w), "{}:{:04} 照片区以外与原图不同 ({}, {})", f.app, f.seq, k % f.w, k / f.w);
+                    }
+                }
+            }
             let k = o.by_kind.entry(f.kind.clone()).or_insert((0, 0, 0));
             k.0 += 1;
             k.1 += bytes;
@@ -190,7 +213,16 @@ fn cfg(motion: bool, pool_bytes: usize, canvas: bool, edge_copy: bool, zstd_leve
         delta_lit: s3,
         approx_milli: 0,
         cell_vote: true,
+        jpeg_est: false,
+        // S2：`HJ_LOSSY=<q>` 打开有损图片（照片块 JPEG）；其余有损参数用默认
+        jpeg_ok: lossy_q() > 0,
+        lossy_q: lossy_q(),
+        ..Config::default()
     }
+}
+
+fn lossy_q() -> u8 {
+    std::env::var("HJ_LOSSY").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
 /// 模拟时钟间隔（ms）：`--clock-ms N`，其次环境变量 `HJ_STEP_MS`，默认 33。

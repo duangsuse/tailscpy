@@ -88,6 +88,29 @@ impl Decoder {
     }
 
     /// 当前帧的内容原点（屏幕第 0 行 = 内容第 `origin` 行）。
+    /// 编码器懒建镜像用：A 此刻的状态与真值逐位相同时，直接用编码器的历史帧（旧→新，带内容原点）与池建一个解码器。
+    /// 内容代号统一记成 `epoch`（只影响 tile 地图这类调试状态，不影响像素）。
+    pub fn from_state(w: usize, h: usize, histn: usize, hist: Vec<(Vec<u32>, i64)>, pool: Vec<(u64, Vec<u32>)>, epoch: u32) -> Self {
+        let mut d = Self::new(w, h, histn);
+        d.hist.clear();
+        d.hist_o.clear();
+        d.hist_e.clear();
+        for (px, o) in hist {
+            d.hist.push_back(px);
+            d.hist_o.push_back(o);
+            d.hist_e.push_back(epoch);
+        }
+        d.origin = *d.hist_o.back().unwrap();
+        d.prev_origin = d.origin;
+        d.epoch = epoch;
+        for (id, px) in pool {
+            d.pool_bytes += px.len() * 4;
+            d.pool.insert(id, px);
+        }
+        d.dirty = None;
+        d
+    }
+
     pub fn origin(&self) -> i64 {
         self.origin
     }
@@ -193,6 +216,10 @@ impl Decoder {
     /// 原点变了 = 视口在内容空间里移动了（滚动）；tile 本身不动。
     /// 代号变了 = B 换页了（坐标系重来）→ 清掉自己的地图，别把两个坐标系的行混在一起。
     pub fn apply_at(&mut self, epoch: u32, origin: i64, ops: &[u8]) -> Result<(), DecodeError> {
+        self.apply_inner(epoch, origin, ops, None)
+    }
+
+    fn apply_inner(&mut self, epoch: u32, origin: i64, ops: &[u8], truth: Option<&[u32]>) -> Result<(), DecodeError> {
         if epoch != self.epoch {
             self.epoch = epoch;
             self.map = crate::tile::TileMap::new(self.w);
@@ -231,7 +258,7 @@ impl Decoder {
         cur.copy_from_slice(self.hist.back().unwrap());
         self.prev_origin = self.origin;
         self.origin = origin;
-        match self.run(&mut rd, &mut cur) {
+        match self.run(&mut rd, &mut cur, truth) {
             Ok(()) => {
                 self.push(cur, origin, epoch);
                 Ok(())
@@ -244,7 +271,22 @@ impl Decoder {
         }
     }
 
-    fn run(&mut self, rd: &mut Rd<'_>, cur: &mut [u32]) -> Result<(), DecodeError> {
+    /// 编码器镜像：同 `apply_at`，但非增量无损字面量直接取 `truth` 的像素（它们解出来必然等于真值）。
+    pub fn apply_mirror(&mut self, epoch: u32, origin: i64, ops: &[u8], truth: &[u32]) -> Result<(), DecodeError> {
+        self.apply_inner(epoch, origin, ops, Some(truth))
+    }
+
+    /// 在当前画面（历史环队尾）上原地追加执行一段操作（只允许 FILL / LIT 这类不读上一帧的操作）。
+    /// 编码器的镜像用：守卫补发的字面量接在本帧操作流后面，A 是一次执行完的，结果相同。
+    pub fn patch_top(&mut self, ops: &[u8]) -> Result<(), DecodeError> {
+        let mut cur = self.hist.pop_back().unwrap();
+        let mut rd = Rd::new(ops);
+        let r = self.run(&mut rd, &mut cur, None);
+        self.hist.push_back(cur);
+        r
+    }
+
+    fn run(&mut self, rd: &mut Rd<'_>, cur: &mut [u32], truth: Option<&[u32]>) -> Result<(), DecodeError> {
         let (w, h) = (self.w, self.h);
         while !rd.done() {
             match rd.byte()? {
@@ -298,6 +340,25 @@ impl Decoder {
                     let payload = rd.bytes(len)?;
                     if x.saturating_add(lw) > w || y.saturating_add(lh) > h {
                         return Err(DecodeError::Bounds);
+                    }
+                    if payload.first() == Some(&op::LIT_JPEG) {
+                        let px = crate::jpeg::decode(&payload[1..], lw, lh)?;
+                        for r in 0..lh {
+                            cur[(y + r) * w + x..][..lw].copy_from_slice(&px[r * lw..(r + 1) * lw]);
+                            let row: Vec<u32> = cur[(y + r) * w..(y + r + 1) * w].to_vec();
+                            self.map.set_literal(self.origin + y as i64 + r as i64, &row, self.origin);
+                        }
+                        self.note(crate::layer::LOSSY, x, y, lw, lh);
+                        continue;
+                    }
+                    if let (Some(t), Some(&op::LIT_ZSTD | &op::LIT_ZSTD_XFORM)) = (truth, payload.first()) {
+                        for r in 0..lh {
+                            cur[(y + r) * w + x..][..lw].copy_from_slice(&t[(y + r) * w + x..][..lw]);
+                            let row: Vec<u32> = cur[(y + r) * w..(y + r + 1) * w].to_vec();
+                            self.map.set_literal(self.origin + y as i64 + r as i64, &row, self.origin);
+                        }
+                        self.note(crate::layer::LIT_UI, x, y, lw, lh);
+                        continue;
                     }
                     match payload.first() {
                         Some(&op::LIT_ZSTD) => {}
@@ -382,3 +443,4 @@ impl Decoder {
         Ok(())
     }
 }
+

@@ -19,6 +19,9 @@ pub mod xform;
 pub use dec::Decoder;
 #[cfg(feature = "enc")]
 pub use enc::{Config, Encoded, Encoder, FrameStat, LongShot, Param, PoolInfo, Snapshot};
+pub mod jpeg;
+#[cfg(feature = "enc")]
+pub mod lossy;
 pub use hash::{frame_hash, hash64};
 pub use ops::{DecodeError, op};
 pub use tile::{Tile, TileMap};
@@ -32,15 +35,17 @@ pub mod layer {
     pub const LIT_IMG: u8 = 4;
     /// 精灵池（retained）：从池里贴回的整行条带。
     pub const POOL: u8 = 5;
-    pub const N: usize = 6;
+    /// 有损图片（JPEG 字面量，S2）。
+    pub const LOSSY: u8 = 6;
+    pub const N: usize = 7;
     /// 还没被任何操作写过的像素（会话开始时的黑底）。
     pub const NONE: u8 = 255;
     pub const ALL: u32 = (1 << N) - 1;
-    pub const NAMES: [&str; N] = ["history", "scroll-copy", "fill", "literal-ui", "literal-image", "retained"];
+    pub const NAMES: [&str; N] = ["history", "scroll-copy", "fill", "literal-ui", "literal-image", "retained", "lossy-image"];
 
     /// 调试面板里算「精灵」而不是「布局」的层。
     pub fn is_sprite(l: u8) -> bool {
-        l == LIT_IMG || l == POOL
+        l == LIT_IMG || l == POOL || l == LOSSY
     }
 }
 

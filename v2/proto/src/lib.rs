@@ -210,6 +210,8 @@ pub enum Lit {
     ZstdXform,
     /// zstd 压缩「目标 − 前面操作做完后的画面」的逐通道差（`op::LIT_ZSTD_DELTA`）。
     ZstdDelta,
+    /// **有损** JPEG（`op::LIT_JPEG`，S2）：只用在照片块上；解码必须逐位等同 jpeg-decoder 标量路径（B 用它镜像 A）。
+    Jpeg,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

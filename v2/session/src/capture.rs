@@ -20,6 +20,8 @@ pub struct CapInner {
 pub enum Take {
     Frame(u64, Instant, FrameMarks),
     Wake,
+    /// 等到 `idle` 时刻还没有新帧（S2 停稳补发）。
+    Idle,
     Stop,
 }
 
@@ -67,7 +69,7 @@ impl Capture {
     /// 等到有比 last 更新的帧，与 spare 交换缓冲（零拷贝）；stop 或 wake 置位时提前返回对应结果。
     /// `not_before`：帧率上限，最早在这个时刻交出帧。先等帧再等时刻、最后才取，所以交出的永远是此刻最新的一帧
     /// （空闲后的第一帧不会被白白多等一个间隔，限流期间到的旧帧也不会被编码）。
-    pub fn take(&self, last: u64, spare: &mut Vec<u32>, stop: &AtomicBool, wake: &AtomicBool, not_before: Instant) -> Take {
+    pub fn take(&self, last: u64, spare: &mut Vec<u32>, stop: &AtomicBool, wake: &AtomicBool, not_before: Instant, idle: Option<Instant>) -> Take {
         let mut m = self.m.lock().unwrap();
         while m.seq == last {
             if stop.load(Acquire) {
@@ -76,7 +78,14 @@ impl Capture {
             if wake.load(Acquire) {
                 return Take::Wake;
             }
-            m = self.cv.wait_timeout(m, Duration::from_millis(100)).unwrap().0;
+            let mut wait = Duration::from_millis(100);
+            if let Some(t) = idle {
+                match t.checked_duration_since(Instant::now()) {
+                    Some(d) if !d.is_zero() => wait = wait.min(d),
+                    _ => return Take::Idle,
+                }
+            }
+            m = self.cv.wait_timeout(m, wait).unwrap().0;
         }
         while let Some(left) = not_before.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
             if stop.load(Acquire) {
