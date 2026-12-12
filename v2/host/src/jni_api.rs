@@ -75,7 +75,9 @@ pub extern "system" fn Java_hj_Native_start<'l>(
     };
     let kp = Arc::new(KotlinPlatform::default());
     let host = Host::new(cfg, kp.clone());
-    if let Err(e) = hj_transport::spawn(host.clone(), Opts { port: port as u16, webdir, tailscale: !dev, wt_ip: None }) {
+    // S5：$MM2DIR/bind_ip（webdir 的上一级）存在才额外监听那个地址；默认不存在
+    let extra_ip = webdir.parent().and_then(|d| std::fs::read_to_string(d.join("bind_ip")).ok()).and_then(|s| s.trim().parse().ok());
+    if let Err(e) = hj_transport::spawn(host.clone(), Opts { port: port as u16, webdir, tailscale: !dev, wt_ip: None, extra_ip }) {
         return ret(&mut env, &format!("监听 127.0.0.1:{port} 失败: {e}"));
     }
     let _ = SERVER.set((host, kp));

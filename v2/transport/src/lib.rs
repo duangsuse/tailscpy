@@ -21,6 +21,8 @@ pub struct Opts {
     pub tailscale: bool,
     /// 额外在这个地址上开 WebTransport（UDP，同端口号）；测试用（回环上验证 WT 路径）。
     pub wt_ip: Option<Ipv4Addr>,
+    /// 额外监听的地址（S5 同网段 A/B 用；默认 None。只由 `$MM2DIR/bind_ip` 文件显式打开）。HTTP / WS 与 WT 都绑。
+    pub extra_ip: Option<Ipv4Addr>,
 }
 
 /// 起传输层（自带 tokio 运行时线程）。回环端口绑不上返回 Err；其余失败只打日志。
@@ -40,12 +42,21 @@ pub fn spawn(host: Arc<Host>, o: Opts) -> std::io::Result<()> {
                 match std::net::TcpListener::bind((ip, o.port)).and_then(|l| l.set_nonblocking(true).map(|_| l)) {
                     Ok(l) => {
                         eprintln!("[hj] Tailscale 直连：ws://{ip}:{}/ws（令牌见 token 文件）", o.port);
-                        serve_tcp(l, app);
+                        serve_tcp(l, app.clone());
                     }
                     Err(e) => eprintln!("[hj] Tailscale 网卡绑定失败（{e}）→ 只能走 adb 转发"),
                 }
             }
-            if let Some(ip) = o.wt_ip.or(ts) {
+            if let Some(ip) = o.extra_ip {
+                match std::net::TcpListener::bind((ip, o.port)).and_then(|l| l.set_nonblocking(true).map(|_| l)) {
+                    Ok(l) => {
+                        eprintln!("[hj] 额外监听（bind_ip）：http://{ip}:{}/", o.port);
+                        serve_tcp(l, app.clone());
+                    }
+                    Err(e) => eprintln!("[hj] bind_ip {ip} 绑定失败（{e}）"),
+                }
+            }
+            if let Some(ip) = o.extra_ip.or(o.wt_ip).or(ts) {
                 wt::spawn(host, SocketAddr::new(ip.into(), o.port));
             }
             std::future::pending::<()>().await

@@ -80,15 +80,20 @@ class App {
   }
 
   // ───────── 连接 ─────────
-  // 优先 WebTransport（QUIC）：能固定证书（serverCertificateHashes）、丢包不阻塞后面的消息。
-  // 失败就退回 WebSocket（同一端口，走 Tailscale 或 adb 转发）。
+  // WebSocket（同一端口，走 Tailscale 或 adb 转发）；WebTransport（QUIC，固定证书 serverCertificateHashes）按 URL 选。
   async connect() {
     const tok = ($('tok').value || this.params.get('t') || '').trim();
     if (!this.dev && !/^[0-9a-fA-F]{64}$/.test(tok)) { this.status('令牌必须是 64 位十六进制', true); return; }
     this.opened = false;
     this.want = true;
-    if (navigator.webTransport && this.force !== 'ws') {
-      try { await this.connectQuic(tok); return; } catch (e) { console.warn('WebTransport 不可用，退回 WebSocket：', e); }
+    // 默认 WebSocket：S5 同路径 A/B（2026-12-12）里 WT 的滚轮首帧 p90 比 WS 差 >10%，按规则不默认 WT。
+    // URL transport=wt 才走 WebTransport（失败不退回 WS，免得 A/B 两组混在一起）
+    this.force = this.params.get('transport') || '';
+    if (typeof WebTransport === 'function' && this.force === 'wt') {
+      try { await this.connectQuic(tok); return; } catch (e) {
+        if (this.force === 'wt') { this.status(`WebTransport 连不上：${e}`, true); return; }
+        console.warn('WebTransport 不可用，退回 WebSocket：', e);
+      }
     }
     this.connectWs(tok);
   }
@@ -110,16 +115,17 @@ class App {
     const cert = await (await fetch('/cert')).json();
     if (!cert.sha256) throw new Error('服务端没有 WebTransport 证书');
     const url = `https://${location.hostname}:${location.port}/`;
-    const qt = await navigator.webTransport.connect(url, {
-      serverCertificateHashes: [{ algorithm: 'sha-256', value: cert.sha256 }],
-    });
-    await qt.ready;
+    // 标准接口是全局 WebTransport 构造函数（旧代码用的 navigator.webTransport 不存在 → WT 分支从没跑过）；证书哈希要原始字节
+    const hash = Uint8Array.from(atob(cert.sha256), (c) => c.charCodeAt(0));
+    const qt = new WebTransport(url, { serverCertificateHashes: [{ algorithm: 'sha-256', value: hash }] });
+    await Promise.race([qt.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('WebTransport 握手超时')), 4000))]);
     this.transport = 'WebTransport';
     const stream = await qt.createBidirectionalStream();
     this.qt = qt;
     this.qtWriter = stream.writable.getWriter();
     this.qtReader = stream.readable.getReader();
-    this.qtBuf = new Uint8Array(0);
+    this.qtChunks = [];
+    this.qtLen = 0;
     this.sendHello(tok);
     this.qtReadLoop();
   }
@@ -134,23 +140,46 @@ class App {
     this.drain();
   }
 
-  // QUIC 数据流：按 `u32 长度 | 标签 | 载荷` 拆消息
+  // QUIC 数据流：按 `u32 长度 | 标签 | 载荷` 拆消息。收到的块先攒着，够一条消息才拼（每块都整体重拼是 O(n²)，大帧会拖慢主线程）
+  qtTake(n) {
+    const out = new Uint8Array(n);
+    let o = 0;
+    while (o < n) {
+      const c = this.qtChunks[0];
+      const k = Math.min(c.length, n - o);
+      out.set(c.subarray(0, k), o);
+      o += k;
+      if (k === c.length) this.qtChunks.shift(); else this.qtChunks[0] = c.subarray(k);
+    }
+    this.qtLen -= n;
+    return out;
+  }
+
+  qtPeekLen() {
+    const h = new Uint8Array(4);
+    let o = 0;
+    for (const c of this.qtChunks) {
+      const k = Math.min(c.length, 4 - o);
+      h.set(c.subarray(0, k), o);
+      o += k;
+      if (o === 4) break;
+    }
+    return new DataView(h.buffer).getUint32(0, true);
+  }
+
   async qtReadLoop() {
     for (;;) {
       let r;
       try { r = await this.qtReader.read(); } catch { break; }
       if (r.done) break;
-      const merged = new Uint8Array(this.qtBuf.length + r.value.length);
-      merged.set(this.qtBuf);
-      merged.set(r.value, this.qtBuf.length);
-      this.qtBuf = merged;
-      for (;;) {
-        if (this.qtBuf.length < 4) break;
-        const len = new DataView(this.qtBuf.buffer, this.qtBuf.byteOffset, this.qtBuf.byteLength).getUint32(0, true);
-        if (len === 0 || len > (64 << 20)) { this.qtBuf = new Uint8Array(0); break; }
-        if (this.qtBuf.length < 4 + len) break;
-        const msg = this.qtBuf.slice(4, 4 + len);
-        this.qtBuf = this.qtBuf.slice(4 + len);
+      this.qtChunks.push(r.value);
+      this.qtLen += r.value.length;
+      while (this.qtLen >= 4) {
+        const len = this.qtPeekLen();
+        if (len === 0 || len > (64 << 20)) { this.qtChunks = []; this.qtLen = 0; break; }
+        if (this.qtLen < 4 + len) break;
+        this.qtTake(4);
+        const msg = this.qtTake(len);
         const t0 = performance.now();
         const fl = this.withBytes(msg, (p, n) => this.x.hj_on_message(p, n));
         this.afterFrame(fl, t0, msg.length);

@@ -122,6 +122,7 @@ pub trait Platform: Send {
 - 同一条 tailnet 路径、同一语料、同一场景，WS vs WT 比 fps / 延迟 / 卡顿。
 - 退化 > 10% 则不默认 WT。WT 的预期收益：输入走独立流不排在大帧后；精修切片各用一条流可取消。
 - 页面必须是安全上下文（localhost 或 https）才有 WebTransport。
+- **状态：✔ 完成（2026-12-12，提交 `S5:`）**。同一 Wi-Fi 路径（razr 无 Tailscale，经用户同意测试实例临时多绑 Wi-Fi 地址，测完恢复）上 A/B：drag3s fps 持平（59.3 vs 59.55），首帧 p50 互有胜负（wheel −7%、scroll +7%），**p90 WT 差 11–27%** → 按规则**默认 WS**，`transport=wt` 手动开。顺带修了页面 WT 分支用错 API（`navigator.webTransport` 不存在 → WT 从没在浏览器跑过）与 O(n²) 拼包。报表 `v2/bench/baseline/s5-20261212/README.md`。
 
 ## 5. 规则
 

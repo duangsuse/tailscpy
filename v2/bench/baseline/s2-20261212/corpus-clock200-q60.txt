@@ -1,0 +1,57 @@
+模拟时钟 200 ms/帧
+语料 786 帧（11 个 App），1080×2640，设备 PNG 240.1 MB
+配置                         总KB     KB/帧    PNG% | history    copy    fill  lit-ui lit-img    pool |    enc中位  enc p90    dec中位
+全开（当前默认）               34760.9     63.2   14.5% |       0      37       8   24402    8350      50 |    30.2ms   166.4ms    10.1ms
+关滚动检测(COPY)            39941.1     72.6   16.6% |       0      14       9   27590   10016      32 |    26.4ms   206.1ms     9.2ms
+关精灵池                   58466.0    106.3   24.4% |       0      40      10   38508   16484       0 |    40.3ms   164.6ms    10.4ms
+关滚动画布                  37052.2     67.4   15.4% |       0      38       9   25977    8858      21 |    26.8ms   185.9ms     8.7ms
+关边缘带COPY               34760.9     63.2   14.5% |       0      37       8   24402    8350      50 |    29.5ms   225.0ms     9.8ms
+只留 FILL/LIT            73637.7    133.9   30.7% |       0      17      11   48195   21204       0 |    36.3ms   150.4ms    10.8ms
+zstd 级别 1              36453.0     66.3   15.2% |       0      37       8   26065    8379      50 |    27.3ms   184.4ms     9.4ms
+zstd 级别 19             28367.2     51.6   11.8% |       0      37       8   19796    6562      50 |    86.2ms   645.2ms     9.4ms
+
+按交互类型（默认配置）：
+kind               帧数       下行KB     PNG KB       占比
+back               87    11776.0    60601.5    33.9%
+tap               221    10123.1    43784.1    29.1%
+launch             28     7110.2    13525.7    20.5%
+scroll_step       335     4473.5    90872.6    12.9%
+recover            48      654.0    13330.2     1.9%
+scroll_end         67      624.1    17985.7     1.8%
+
+每帧字节分布（KB）：
+kind               帧数       中位      p90      p99       最大    >30KB
+back               87      0.7    217.0   1136.3   1860.4      28%
+tap               221     14.3    141.1    283.0    382.1      43%
+launch             28     64.2    988.8   1221.9   1263.1      57%
+scroll_step       335      0.0     46.9    164.3    188.2      13%
+recover            48      7.2     27.6    107.9    108.3      10%
+scroll_end         67      0.0     16.9    116.1    168.7       9%
+全部                786      0.3    106.7   1095.0   1860.4      24%
+
+COPY 命中 88/550 帧（16%），平移后残差行占比中位 100%
+
+按 App：
+InfinityLoop1309.NewPipeEnhanced             6576.5 KB 下行     59775.6 KB PNG
+com.aefyr.sai                                4501.4 KB 下行     21167.4 KB PNG
+com.google.android.calendar                  4246.9 KB 下行     19128.8 KB PNG
+com.android.settings                         3721.4 KB 下行     25074.1 KB PNG
+com.and96.aggregator_news                    3531.7 KB 下行     15463.3 KB PNG
+org.qpython.qpy                              2974.2 KB 下行     17465.6 KB PNG
+com.absinthe.libchecker                      2431.6 KB 下行     22488.9 KB PNG
+com.sirma.mobile.bible.android               2292.2 KB 下行     16372.5 KB PNG
+com.azefsw.audioconnect                      1998.2 KB 下行     18031.1 KB PNG
+de.szalkowski.activitylauncher               1695.5 KB 下行     18882.7 KB PNG
+com.miui.calculator                           791.3 KB 下行      6250.0 KB PNG
+
+最重的 10 帧：
+    1905.1 KB  com.android.settings:0002 back
+    1293.4 KB  InfinityLoop1309.NewPipeEnhanced:0000 launch
+    1251.2 KB  InfinityLoop1309.NewPipeEnhanced:0001 launch
+    1176.1 KB  InfinityLoop1309.NewPipeEnhanced:0047 launch
+    1163.6 KB  com.google.android.calendar:0096 back
+    1163.4 KB  com.google.android.calendar:0084 back
+    1163.2 KB  com.google.android.calendar:0062 back
+    1121.7 KB  com.aefyr.sai:0640 back
+    1121.3 KB  com.aefyr.sai:0673 back
+    1012.5 KB  InfinityLoop1309.NewPipeEnhanced:0046 launch

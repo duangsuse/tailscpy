@@ -215,6 +215,7 @@ export const installAuto = (app) => {
 
     rep.appSwitch = appSwitch;
     rep.pred = app.predStats || null;
+    rep.transport = app.transport || '';
     await fetch('/report', { method: 'POST', body: JSON.stringify(rep) });
     document.title = 'DONE';
     console.log('REPORT ' + JSON.stringify(rep));

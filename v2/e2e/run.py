@@ -21,7 +21,7 @@ except OSError: tok = ""
 try: dev_mode = json.load(urllib.request.urlopen(f"http://localhost:{a.port}/info", timeout=3)).get("dev")
 except Exception: dev_mode = False
 if dev_mode: tok = ""   # 开发模式的 host 不要令牌
-base = f"http://localhost:{a.port}"
+base = f"http://{os.environ.get('HJ_HOST', 'localhost')}:{a.port}"  # HJ_HOST=设备网络地址：S5 同网段 A/B（页面从那里加载，WT 也连那里）
 def stats():
     try: return json.load(urllib.request.urlopen(base + "/stats", timeout=3))
     except Exception as e: return None
@@ -49,7 +49,7 @@ if a.phone:
 else:
     exe = shutil.which("google-chrome-stable") or shutil.which("chromium") or sys.exit("没有 Chrome")
     prof = tempfile.mkdtemp()
-    p = subprocess.Popen([exe, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={prof}", f"--window-size={a.w + 40},{a.h + 100}", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen([exe, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={prof}", f"--window-size={a.w + 40},{a.h + 100}"] + ([f"--unsafely-treat-insecure-origin-as-secure={base}"] if os.environ.get("HJ_HOST") else []) + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cleanup.append(p.terminate)
 t0 = time.time(); s = None
 try:
@@ -108,6 +108,7 @@ if r.get("wire"):
     else:
         n = w.get("rects", 0)
         print(f"r 键线框：A 端这一帧的操作矩形 {n} 个" + (" ✔" if n > 0 else "（没有记录到操作）"))
+if r.get("transport"): print(f"传输：{r['transport']}")
 if r.get("pred"):
     pr = r["pred"]
     n = max(pr.get("ticks", 0), 1)

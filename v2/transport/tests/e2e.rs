@@ -43,7 +43,7 @@ impl Platform for Mock {
 fn start(port: u16) -> (Arc<Host>, Arc<Mock>) {
     let mock = Arc::new(Mock::default());
     let host = Host::new(Config { token: Some(TOKEN), whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock.clone());
-    hj_transport::spawn(host.clone(), hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: None }).unwrap();
+    hj_transport::spawn(host.clone(), hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: None, extra_ip: None }).unwrap();
     // 等 axum 开始 accept
     for _ in 0..50 {
         if TcpStream::connect(("127.0.0.1", port)).is_ok() {
@@ -513,7 +513,7 @@ fn webtransport_full_path_zero_px() {
     let port = 18761;
     let mock = Arc::new(Mock::default());
     let host = Host::new(Config { token: Some(TOKEN), whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock.clone());
-    hj_transport::spawn(host.clone(), hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: Some("127.0.0.1".parse().unwrap()) }).unwrap();
+    hj_transport::spawn(host.clone(), hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: Some("127.0.0.1".parse().unwrap()), extra_ip: None }).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let cert = String::from_utf8(http_get(port, "/cert")).unwrap();
     let b64 = cert.split('"').nth(3).expect("cert json").to_string();
@@ -585,7 +585,7 @@ fn dev_mode_needs_no_token() {
     let port = 18771;
     let mock = Arc::new(Mock::default());
     let host = Host::new(Config { token: None, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock);
-    hj_transport::spawn(host, hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: None }).unwrap();
+    hj_transport::spawn(host, hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: None, extra_ip: None }).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     assert!(String::from_utf8(http_get(port, "/info")).unwrap().contains("\"dev\":true"));
     let mut c = Client::connect(port);
