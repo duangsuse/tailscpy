@@ -56,6 +56,8 @@ impl Session {
     pub(crate) fn poke(&self, host: &Host) {
         self.poke.store(true, Release);
         host.cap.wake();
+        // 编码线程可能正卡在背压等待里（A 还没确认的帧太多）：也要叫醒，否则 Resync / 调参永远处理不到
+        self.ack.1.notify_all();
     }
 }
 
@@ -386,7 +388,10 @@ impl Host {
             Up::Shown(sh) => {
                 s.shown_fid.fetch_max(sh.fid, AcqRel);
                 s.ack.1.notify_all();
-                self.stats.lock().unwrap().shown(sh.decode_us);
+                if sh.t != 0 {
+                    // t=0：查看器对「画面没变的帧」的纯确认，不进解码耗时统计
+                    self.stats.lock().unwrap().shown(sh.decode_us);
+                }
             }
             Up::Verify(v) => {
                 let mut hs = s.hashes.lock().unwrap();
@@ -616,8 +621,17 @@ impl Host {
             // 1. 背压：A 还没确认的帧太多就等
             {
                 let mut g = s.ack.0.lock().unwrap();
-                while s.sent_fid.load(Acquire).saturating_sub(s.shown_fid.load(Acquire)) >= MAX_INFLIGHT && !s.stop.load(Acquire) {
+                let t_wait = Instant::now();
+                // 被 poke 叫醒（A 请求整屏重发 / 调参）要跳出去处理：A 在等 RESET 时会丢掉在途帧、不再确认，
+                // 只等确认就是死锁（画面永久冻住）
+                while s.sent_fid.load(Acquire).saturating_sub(s.shown_fid.load(Acquire)) >= MAX_INFLIGHT && !s.stop.load(Acquire) && !s.poke.load(Acquire) {
                     g = s.ack.1.wait_timeout(g, Duration::from_millis(50)).unwrap().0;
+                    // 兜底：确认丢了（连接半死、A 页面卡住）也不能永远停在这里
+                    if t_wait.elapsed() > Duration::from_secs(3) {
+                        eprintln!("[hj] 背压等待超过 3s（已发 {} / 已确认 {}），放行", s.sent_fid.load(Acquire), s.shown_fid.load(Acquire));
+                        s.shown_fid.fetch_max(s.sent_fid.load(Acquire), AcqRel);
+                        break;
+                    }
                 }
             }
             // 2. 被叫醒：调试命令、A 请求重发整屏（镜像里的当前画面整屏重发，带 RESET 标志）
@@ -625,6 +639,9 @@ impl Host {
                 p.apply_tune();
                 p.debug();
                 if s.resync.swap(false, AcqRel) {
+                    // A 在等 RESET 时丢掉的在途帧不会再确认：在途计数清零
+                    eprintln!("[hj] A 请求整屏重发（已发 {} / 已确认 {}）", s.sent_fid.load(Acquire), s.shown_fid.load(Acquire));
+                    s.shown_fid.fetch_max(s.sent_fid.load(Acquire), AcqRel);
                     let t = Instant::now();
                     let e = p.enc.resync();
                     if !p.send(e, fmsg::RESET, t, t) {

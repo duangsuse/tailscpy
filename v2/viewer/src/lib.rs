@@ -187,7 +187,14 @@ impl Viewer {
             let sid = self.sid;
             self.up(&Up::Verify(Verify { sid, fid, hash: h }));
         }
-        if changed { flag::FRAME } else { 0 }
+        if changed {
+            flag::FRAME
+        } else {
+            // 画面没变的帧（只有登记 / 删池之类）JS 不会画、也就不会调 hj_shown：这里直接确认，否则 B 的在途计数只增不减，攒够 3 条就卡死
+            let sid = self.sid;
+            self.up(&Up::Shown(Shown { sid, fid, t: 0, decode_us: 0 }));
+            0
+        }
     }
 }
 
