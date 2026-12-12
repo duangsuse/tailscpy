@@ -449,6 +449,11 @@ struct Pump<'a> {
     enc: Encoder,
     fid: u32,
     last_enc: Instant,
+    /// 下一帧最早可以开始编码的时刻（帧率上限）。按**开始编码**的节拍推进：每取一帧 +1 个间隔，
+    /// 但不早于“这帧开始 + 半个间隔”（来晚了不攒额度）。平均帧率严格 ≤ 上限，又能吃下采集抖动。
+    /// 旧做法按编码**结束** + 间隔算：每帧周期 = 编码耗时 + 间隔，再被 60 Hz 采集量化成 2 个 vsync
+    /// （真机拖动只有 ~40 fps、一半采到的帧在槽里被覆盖，编码慢 1 ms 就掉好几 fps）。
+    next_at: Instant,
     /// 正在编码的这帧的 Kotlin→Rust 打点与编码开始时刻（非抓屏帧：全 0）。
     fm: FrameMarks,
     enc_start: u64,
@@ -584,7 +589,7 @@ impl Host {
         };
         let enc = Encoder::new(s.w, s.h, presets::base_config(srv.cfg.hist, srv.cfg.zstd_level, xform, delta));
         let interval = Duration::from_micros(1_000_000 / s.fps as u64);
-        let mut p = Pump { host: srv, conn, s, enc, fid: 0, last_enc: Instant::now() - interval, fm: FrameMarks::default(), enc_start: 0 };
+        let mut p = Pump { host: srv, conn, s, enc, fid: 0, last_enc: Instant::now() - interval, next_at: Instant::now(), fm: FrameMarks::default(), enc_start: 0 };
         // 参数：预设（按 App） → 全局覆盖 → 分 App 覆盖（用户显式设的优先）
         {
             let mut t = srv.tune.lock().unwrap();
@@ -633,6 +638,10 @@ impl Host {
                         break;
                     }
                 }
+                let w = t_wait.elapsed().as_micros() as u64;
+                if w > 200 {
+                    srv.stats.lock().unwrap().bp_wait_us += w;
+                }
             }
             // 2. 被叫醒：调试命令、A 请求重发整屏（镜像里的当前画面整屏重发，带 RESET 标志）
             if s.poke.swap(false, AcqRel) {
@@ -650,15 +659,21 @@ impl Host {
                 }
                 continue;
             }
-            let (seq, at, fm) = match srv.cap.take(last_seq, &mut spare, &s.stop, &s.poke, p.last_enc + interval) {
+            let (seq, at, fm) = match srv.cap.take(last_seq, &mut spare, &s.stop, &s.poke, p.next_at) {
                 Take::Frame(seq, at, fm) => (seq, at, fm),
                 Take::Wake | Take::Stop => continue,
             };
+            {
+                let mut st = srv.stats.lock().unwrap();
+                st.slot_skip += seq.saturating_sub(last_seq + 1);
+                st.cap_frames = seq;
+            }
             last_seq = seq;
             if let Some(r) = srv.rec.lock().unwrap().as_ref() {
                 r.frame(at, &spare);
             }
             let t_enc = Instant::now();
+            p.next_at = (p.next_at + interval).max(t_enc + interval / 2);
             (p.fm, p.enc_start) = (fm, srv.marks.now());
             p.enc.set_time(at.duration_since(t_base).as_millis() as u64);
             p.enc.set_depth(s.depth.load(Acquire), s.depth_in.load(Acquire));

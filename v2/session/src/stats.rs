@@ -54,6 +54,10 @@ pub struct Stats {
     pub verify_ok: u64,
     pub verify_bad: u64,
     pub verify_lost: u64,
+    /// 诊断：抓屏槽里被新帧覆盖、没编码就丢掉的帧数；背压等待总时长（µs）；Kotlin 交来的帧数。
+    pub slot_skip: u64,
+    pub bp_wait_us: u64,
+    pub cap_frames: u64,
     bad_fids: Vec<u32>,
     pub report: Option<String>,
     /// B 查到的 Activity 栈深度与栈顶（0 = 还没查到）。
@@ -144,7 +148,7 @@ impl Stats {
             .map(|f| format!("{{\"fid\":{},\"bytes\":{},\"enc_us\":{},\"copies\":{},\"shift\":{},\"lits\":{},\"fills\":{},\"ref\":{},\"rows\":{}}}", f.fid, f.bytes, f.enc_us, f.st.copies, f.st.shift, f.st.lits, f.st.fills, f.st.frame_ref, f.st.rows_dirty))
             .collect();
         format!(
-            "{{\"pkg\":{:?},\"w\":{},\"h\":{},\"fps\":{},\"frames\":{},\"bytes\":{},\"ref\":{},\"copy\":{},\"inputs\":{},\"verify_ok\":{},\"verify_bad\":{},\"verify_lost\":{},\"pool_strips\":{},\"pool_bytes\":{},\"pool_limit\":{},\"canvas_spans\":{},\"canvas_extent\":{},\"canvas_origin\":{},\"stack_depth\":{},\"stack_top\":{:?},\"bad_fids\":{:?},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},\"last\":[{}],\"report\":{}}}",
+            "{{\"pkg\":{:?},\"w\":{},\"h\":{},\"fps\":{},\"frames\":{},\"bytes\":{},\"ref\":{},\"copy\":{},\"inputs\":{},\"verify_ok\":{},\"verify_bad\":{},\"verify_lost\":{},\"slot_skip\":{},\"bp_wait_ms\":{},\"cap_frames\":{},\"pool_strips\":{},\"pool_bytes\":{},\"pool_limit\":{},\"canvas_spans\":{},\"canvas_extent\":{},\"canvas_origin\":{},\"stack_depth\":{},\"stack_top\":{:?},\"bad_fids\":{:?},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},\"last\":[{}],\"report\":{}}}",
             self.pkg,
             self.size.0,
             self.size.1,
@@ -157,6 +161,9 @@ impl Stats {
             self.verify_ok,
             self.verify_bad,
             self.verify_lost,
+            self.slot_skip,
+            self.bp_wait_us / 1000,
+            self.cap_frames,
             self.pool.strips,
             self.pool.bytes,
             self.pool.limit,
