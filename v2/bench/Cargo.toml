@@ -1,0 +1,10 @@
+[package]
+name = "hj-bench"
+version = "0.1.0"
+edition = "2024"
+description = "活镜评测（goal-v2 S0）：带时间戳的连续帧语料重放 → 编码 → 解码，逐帧 0px 校验；字节 / 帧分布、COPY 命中率、编码耗时；确定性（输出流哈希两次相同）"
+
+[dependencies]
+hj-codec = { path = "../codec" }
+flate2 = "1"
+serde_json = "1"

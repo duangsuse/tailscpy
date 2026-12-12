@@ -1,0 +1,134 @@
+//! `hj.Native` 的 JNI 实现。签名见 daemon/src/Native.kt。
+
+use std::sync::atomic::{AtomicUsize, Ordering::*};
+use std::sync::{Arc, OnceLock};
+
+use jni::JNIEnv;
+use jni::objects::{JByteBuffer, JClass, JObject, JString};
+use jni::sys::{jboolean, jint, jstring};
+
+use crate::server::{Cfg, Server};
+
+static SERVER: OnceLock<Arc<Server>> = OnceLock::new();
+/// 事件缓冲（Kotlin 的直接 ByteBuffer）的地址与容量。
+static EV_PTR: AtomicUsize = AtomicUsize::new(0);
+static EV_LEN: AtomicUsize = AtomicUsize::new(0);
+
+fn hex32(s: &str) -> Option<[u8; 32]> {
+    if s.len() != 64 {
+        return None;
+    }
+    let mut o = [0u8; 32];
+    for (i, b) in o.iter_mut().enumerate() {
+        *b = u8::from_str_radix(s.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(o)
+}
+
+fn jstr(env: &mut JNIEnv, s: &JString) -> String {
+    env.get_string(s).map(String::from).unwrap_or_default()
+}
+
+fn ret(env: &mut JNIEnv, s: &str) -> jstring {
+    env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// 启动服务。成功返回空串，失败返回原因。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_hj_Native_start<'l>(
+    mut env: JNIEnv<'l>,
+    _c: JClass<'l>,
+    port: jint,
+    webdir: JString<'l>,
+    token: JString<'l>,
+    whitelist: JString<'l>,
+    fps: jint,
+    level: jint,
+    hist: jint,
+    sdk: jint,
+    device: JString<'l>,
+    events: JObject<'l>,
+) -> jstring {
+    if SERVER.get().is_some() {
+        return ret(&mut env, "已经启动");
+    }
+    let Some(token) = hex32(&jstr(&mut env, &token)) else { return ret(&mut env, "token 必须是 64 位十六进制") };
+    let buf = JByteBuffer::from(events);
+    let (Ok(p), Ok(n)) = (env.get_direct_buffer_address(&buf), env.get_direct_buffer_capacity(&buf)) else { return ret(&mut env, "events 必须是直接 ByteBuffer") };
+    EV_PTR.store(p as usize, Release);
+    EV_LEN.store(n, Release);
+    let webdir: std::path::PathBuf = jstr(&mut env, &webdir).into();
+    // 命令管道与导出目录放在 web 目录的上一级：<dir>/ctl.<端口>、<dir>/dump/
+    let base = webdir.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| "/data/local/tmp/mm2".into());
+    let cfg = Cfg {
+        port: port as u16,
+        pipe: Some(base.join(format!("ctl.{port}"))),
+        webdir,
+        token,
+        whitelist: jstr(&mut env, &whitelist).split(',').filter(|s| !s.is_empty()).map(String::from).collect(),
+        fps: fps.max(1) as u32,
+        zstd_level: level,
+        hist: hist.max(2) as usize,
+        sdk: sdk as u16,
+        device: jstr(&mut env, &device),
+        tailscale: true,
+    };
+    let srv = Server::new(cfg);
+    if let Err(e) = srv.listen() {
+        return ret(&mut env, &format!("监听 127.0.0.1:{port} 失败: {e}"));
+    }
+    let _ = SERVER.set(srv);
+    ret(&mut env, "")
+}
+
+/// 阻塞到有命令，写进启动时给的事件缓冲，返回字节数；服务停止返回 -1。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_hj_Native_waitEvents<'l>(_env: JNIEnv<'l>, _c: JClass<'l>) -> jint {
+    let Some(srv) = SERVER.get() else { return -1 };
+    // 安全：地址来自 Kotlin 持有的直接 ByteBuffer，Kotlin 在进程生命周期内不释放它
+    let buf = unsafe { std::slice::from_raw_parts_mut(EV_PTR.load(Acquire) as *mut u8, EV_LEN.load(Acquire)) };
+    let n = srv.cmds.drain(buf);
+    srv.marks.first(&srv.marks.drained);
+    n.map_or(-1, |n| n as jint)
+}
+
+/// Kotlin 报输入→画面链路的环节：2 = 事件注入完成，3 = ImageReader 回调入口。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_hj_Native_mark<'l>(_env: JNIEnv<'l>, _c: JClass<'l>, kind: jint) {
+    if let Some(srv) = SERVER.get() {
+        srv.marks.mark(kind);
+    }
+}
+
+/// 交一帧像素（RGBA_8888，行跨距 stride 字节）。返回 false = 尺寸与当前会话不符被丢弃。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_hj_Native_submit<'l>(env: JNIEnv<'l>, _c: JClass<'l>, buf: JObject<'l>, w: jint, h: jint, stride: jint) -> jboolean {
+    let Some(srv) = SERVER.get() else { return 0 };
+    let b = JByteBuffer::from(buf);
+    let (Ok(p), Ok(n)) = (env.get_direct_buffer_address(&b), env.get_direct_buffer_capacity(&b)) else { return 0 };
+    // 安全：直接 ByteBuffer 在本次调用期间有效（Image 还没 close）
+    let src = unsafe { std::slice::from_raw_parts(p, n) };
+    srv.cap.submit(src, w as usize, h as usize, stride as usize) as jboolean
+}
+
+/// 回报会话就绪（err 为 null）或失败。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_hj_Native_sessionReady<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, display_id: jint, err: JString<'l>) {
+    let Some(srv) = SERVER.get() else { return };
+    srv.session_ready(if err.is_null() { Ok(display_id) } else { Err(jstr(&mut env, &err)) });
+}
+
+/// Kotlin 查到的 Activity 栈：深度（≥1）与栈顶 `包/类`。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_hj_Native_stack<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, depth: jint, top: JString<'l>) {
+    if let Some(srv) = SERVER.get() {
+        srv.stack(depth.max(0) as u32, jstr(&mut env, &top));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_hj_Native_stop<'l>(_env: JNIEnv<'l>, _c: JClass<'l>) {
+    if let Some(srv) = SERVER.get() {
+        srv.cmds.close();
+    }
+}

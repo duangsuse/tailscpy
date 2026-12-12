@@ -1,0 +1,18 @@
+# mm1 真机基线（mm2 复制的 mm1 代码 + 会话首帧 RESET 修复）· 2026-11-22
+# 设备 motorola razr 40（ZY22HDF6WJ，Android 15），测试实例 MM2DIR=/data/local/tmp/mm2-test 端口 8201，adb forward，PC 无头 Chrome，App=com.android.settings 540x1200@240，verify=1
+# 延迟 = 触摸/滚轮 → 页面收到首个变化帧（含 adb forward 往返与 A 端解码，不含上屏）；每轮先取该轮的 p50/p90，再对各轮取中位数
+# fps = drag3s 场景：持续触摸拖动 3 s 内页面收到的帧数 / 3（三角波 8 ms 一个 move）
+
+场景                              轮数    p50中位ms    p90中位ms    fps中位    0px通过    0px失败
+wheel                            9       88.5      613.9        -      227        0
+scroll                           9       93.3      103.2        -      254        0
+fling(修复前，3轮均 0 失败)              3       75.1       83.3        -       85        0
+drag3s                           5      100.6      100.6     44.6      142        0
+
+drag3s 各轮 fps: 41.0, 39.6, 47.6, 48.6, 44.6
+
+注：
+- 修复前 9 轮（wheel/fling/scroll 各 3）里 wheel #3、scroll #1 的 0px 校验整会话失败，原因与修复见提交『N0.6 修复：会话首帧带 RESET』；上表 wheel/scroll/drag3s 全部是修复后的运行，fling 是修复前的 3 轮（未触发）。
+- fps 中位 44.6，略低于 N0.6 的 45 门槛（rest.md 记 54）。检查：设备 CPU 大部分空闲、无其它重负载进程；但设备内存吃紧（7.1/7.5 GB，swap 用 2.8 GB）。未调整任何东西，这就是 mm2 的起点。
+- scroll 场景的 drag-1 / drag-2 步骤「超时没有画面变化」（3 s 内页面没收到帧）：原因未查，mm1 的场景本身就有；它们不进延迟统计（无 lat_ms），0px 校验不受影响。
+- wheel 的 p90 中位 613.9 ms 来自每轮第一步 wheel-down-0（~600 ms，首次滚动起步），其余步骤 63–85 ms；p50 不受影响。

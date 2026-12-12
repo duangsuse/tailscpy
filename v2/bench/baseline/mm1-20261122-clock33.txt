@@ -1,0 +1,61 @@
+# mm1 基线 · ablate · 模拟时钟 33 ms/帧 · 2026-11-22 · 语料 ~/corpus/razr-20261117
+# 命令: cargo run --release -p hj-codec --example ablate -- ~/corpus/razr-20261117 --clock-ms 33
+# 0px_fail = 0：ablate 对每一帧 assert 解码结果 == 原图，exit 0 即 0 失败
+# 文档数字对照：33ms 65.7 MB / 200ms 44.6 MB；实测 全开 65708.0 KB（偏差 0%）
+模拟时钟 33 ms/帧
+语料 786 帧（11 个 App），1080×2640，设备 PNG 240.1 MB
+配置                         总KB     KB/帧    PNG% | history    copy    fill  lit-ui lit-img    pool |    enc中位  enc p90    dec中位
+全开（当前默认）               65708.0    119.5   27.4% |       0       6       8   17671   47983      36 |     4.3ms     9.7ms     4.1ms
+关滚动检测(COPY)            75848.6    137.9   31.6% |       0       0       8   20784   55039      16 |     5.2ms     9.8ms     4.4ms
+关精灵池                   73568.6    133.8   30.6% |       0       6       8   21436   52116       0 |     5.2ms     9.8ms     4.9ms
+关滚动画布                  65494.7    119.1   27.3% |       0       6       7   17184   48279      15 |     5.0ms    10.1ms     3.7ms
+关边缘带COPY               65708.0    119.5   27.4% |       0       6       8   17671   47983      36 |     5.1ms     9.8ms     4.0ms
+只留 FILL/LIT            89443.0    162.6   37.3% |       0       0       8   25171   64262       0 |     5.6ms     9.4ms     6.5ms
+zstd 级别 1              66822.6    121.5   27.8% |       0       6       8   19250   47519      36 |     5.0ms     9.9ms     3.9ms
+zstd 级别 19             55407.9    100.7   23.1% |       0       6       8   13055   42299      36 |    34.4ms   330.2ms     3.8ms
+
+按交互类型（默认配置）：
+kind               帧数       下行KB     PNG KB       占比
+back               87    31918.4    60601.5    48.6%
+tap               221    13578.7    43784.1    20.7%
+launch             28     8729.8    13525.7    13.3%
+scroll_step       335     7165.7    90872.6    10.9%
+recover            48     3016.7    13330.2     4.6%
+scroll_end         67     1298.6    17985.7     2.0%
+
+每帧字节分布（KB）：
+kind               帧数       中位      p90      p99       最大    >30KB
+back               87      9.8   1746.7   2296.9   2297.0      46%
+tap               221     26.2    152.4    383.8    869.5      46%
+launch             28     64.2   1347.2   1615.9   1741.8      61%
+scroll_step       335      0.0     85.8    208.4    425.7      16%
+recover            48      7.7     92.8    869.4    869.7      35%
+scroll_end         67      0.0     42.1    169.1    208.4      18%
+全部                786      0.7    146.0   1780.9   2297.0      31%
+
+COPY 命中 87/550 帧（15%），平移后残差行占比中位 100%
+
+按 App：
+com.google.android.calendar                 12292.1 KB 下行     19128.8 KB PNG
+InfinityLoop1309.NewPipeEnhanced            11153.2 KB 下行     59775.6 KB PNG
+com.android.settings                         9283.5 KB 下行     25074.1 KB PNG
+org.qpython.qpy                              8120.3 KB 下行     17465.6 KB PNG
+com.aefyr.sai                                7879.0 KB 下行     21167.4 KB PNG
+com.and96.aggregator_news                    4633.8 KB 下行     15463.3 KB PNG
+com.sirma.mobile.bible.android               4302.9 KB 下行     16372.5 KB PNG
+com.absinthe.libchecker                      2718.5 KB 下行     22488.9 KB PNG
+de.szalkowski.activitylauncher               2242.7 KB 下行     18882.7 KB PNG
+com.azefsw.audioconnect                      2146.4 KB 下行     18031.1 KB PNG
+com.miui.calculator                           935.6 KB 下行      6250.0 KB PNG
+
+最重的 10 帧：
+    2352.1 KB  com.android.settings:0031 back
+    2352.0 KB  com.android.settings:0002 back
+    2351.7 KB  com.android.settings:0027 back
+    1824.2 KB  com.google.android.calendar:0096 back
+    1824.1 KB  com.google.android.calendar:0068 back
+    1823.9 KB  com.google.android.calendar:0084 back
+    1823.6 KB  com.google.android.calendar:0088 back
+    1823.6 KB  com.google.android.calendar:0062 back
+    1823.6 KB  com.google.android.calendar:0064 back
+    1788.6 KB  InfinityLoop1309.NewPipeEnhanced:0058 back

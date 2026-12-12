@@ -1,0 +1,6 @@
+[tools]
+# 本机 rustc 1.100.0（edition 2024 需要较新的 stable）；固定具体版本会让 mise 去下载本机没装的工具链
+rust = "stable"
+node = "26.7.0"
+kotlin = "2.4.21"
+"cargo:cargo-ndk" = "4"
