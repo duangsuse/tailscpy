@@ -18,6 +18,8 @@ export MM2DIR=${MM2DIR:-/data/local/tmp/mm2}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cache/mm2/target} TMPDIR=${TMPDIR:-$HOME/.cache/mm2/tmp}
 RUN=/tmp/mm2/run; mkdir -p $RUN $CARGO_TARGET_DIR $TMPDIR
 exec 8>$RUN/dev.lock; flock -w 60 8 || { echo "另一个 dev.sh 正在运行" >&2; exit 1; }
+# adb server 若由本脚本里的 adb 命令顺带拉起，会继承锁的 fd 8 并一直持有（之后所有 dev.sh 都拿不到锁）：先在不带 fd 8 的情况下把它起好
+adb start-server >/dev/null 2>&1 8>&-
 S=${B:-${ANDROID_SERIAL:-$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')}}
 [ -n "$S" ] || { echo "没有在线设备（adb devices）" >&2; exit 1; }
 sh_b() { adb -s $S shell "$@" | tr -d '\r'; }
