@@ -189,6 +189,7 @@ fn cfg(motion: bool, pool_bytes: usize, canvas: bool, edge_copy: bool, zstd_leve
         block_copy: s3,
         delta_lit: s3,
         approx_milli: 0,
+        cell_vote: true,
     }
 }
 
