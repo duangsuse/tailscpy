@@ -9,6 +9,7 @@
 //! 不变量同 Python：编码器只发出「已验证等于 cur」的操作。帧缓冲是 `Vec<u32>`，像素 = 0xFF_BB_GG_RR（内存里即 RGBA 字节，alpha 恒 255）。
 
 mod dec;
+pub use dec::render_shift;
 #[cfg(feature = "enc")]
 mod enc;
 mod hash;

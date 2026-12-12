@@ -38,7 +38,9 @@ class App {
     this.flashRaf = 0;
     this.wire = false;         // r 键：每帧操作线框
     this.slots = new Map();
-    this.cli = { wheelMul: +(localStorage.getItem('hjWheel') || 1) };
+    this.cli = { wheelMul: +(localStorage.getItem('hjWheel') || 1), predict: localStorage.getItem('hjPredict') !== '0', predLat: +(localStorage.getItem('hjPredLat') || 80) };
+    if (this.params.get('predLat')) this.cli.predLat = +this.params.get('predLat');
+    if (this.params.get('predict')) this.cli.predict = this.params.get('predict') !== '0';
     this.gui = null;
     this.retry = 0;
     this.retryTimer = 0;
@@ -125,6 +127,7 @@ class App {
   sendHello(tok) {
     this.retry = 0;
     this.x.hj_init(this.params.get('verify') === '1' ? 1 : 0);
+    this.x.hj_predict(this.cli.predict ? 1 : 0, this.cli.predLat);
     const t = new Uint8Array(32);
     for (let i = 0; i < 32; i++) t[i] = parseInt(tok.substr(2 * i, 2), 16);
     this.withBytes(t, (tp) => this.withStr('mm1 ' + navigator.userAgent.slice(-40), (np, nn) => this.x.hj_hello(tp, np, nn)));
@@ -242,6 +245,7 @@ class App {
 
   // ───────── 画面 ─────────
   paint() {
+    if (this.predRaf) return;   // S4：预测循环在画（下一个 rAF 就会用到新帧）
     const [x0, y0, x1, y1] = [0, 1, 2, 3].map((i) => this.x.hj_dirty(i));
     if (x1 <= x0 || y1 <= y0) return;
     // ImageData 复用：ImageData 构造函数会拷贝一份，所以每帧只做一次 memcpy，
@@ -251,6 +255,45 @@ class App {
     }
     this.img.data.set(new Uint8ClampedArray(this.x.memory.buffer, this.x.hj_fb_ptr(), this.W * this.H * 4));
     this.ctx.putImageData(this.img, 0, 0, x0, y0, x1 - x0, y1 - y0);
+  }
+
+  // S4 重投影：滚轮之后每个 rAF 画「滚动带按未确认位移平移」的画面，直到残差收回 / 放弃预测，再整屏画一次帧缓冲
+  predStart() {
+    if (!this.predRaf) this.predRaf = requestAnimationFrame(() => this.predTick());
+  }
+
+  predTick() {
+    const t0 = performance.now();
+    const p = this.x.hj_view(t0);
+    if (!this.img || this.img.width !== this.W || this.img.height !== this.H) this.img = new ImageData(this.W, this.H);
+    this.img.data.set(new Uint8ClampedArray(this.x.memory.buffer, p || this.x.hj_fb_ptr(), this.W * this.H * 4));
+    this.ctx.putImageData(this.img, 0, 0);
+    const ms = performance.now() - t0;
+    this.hud.pred = Math.max(this.hud.pred || 0, ms);   // 主线程单帧耗时（最大值，HUD / 测试读）
+    this.predStats = this.predStats || { frames: 0, maxMs: 0, sumMs: 0, ticks: 0, absD: 0, maxD: 0 };
+    this.predStats.ticks += 1;
+    const d = Math.abs(this.x.hj_pred_d());
+    this.predStats.absD += d;
+    this.predStats.maxD = Math.max(this.predStats.maxD, d);
+    // 预测误差：lat 之前显示的预测原点 vs 现在 B 的原点（B 应当已经走到那里）
+    const o = this.x.hj_pred_origin();
+    const hist = (this.predHist = this.predHist || []);
+    hist.push([t0, o + this.x.hj_pred_d(), !!p, o]);
+    const H = 80;   // 误差统计的前瞻：≈ 实测滚轮→首帧延迟，与 lat 无关，各 lat 可比
+    while (hist.length && hist[0][0] < t0 - H - 400) hist.shift();
+    const old = hist.find((h) => h[0] >= t0 - H - 8);
+    if (old && old[2] && t0 - old[0] >= H - 8) {
+      const e = Math.abs(o - old[1]);
+      const e0 = Math.abs(o - old[3]);   // 不预测时：当时显示的就是那时 B 的原点
+      this.predStats.errBase = (this.predStats.errBase || 0) + e0;
+      this.predStats.errN = (this.predStats.errN || 0) + 1;
+      this.predStats.errSum = (this.predStats.errSum || 0) + e;
+      this.predStats.errMax = Math.max(this.predStats.errMax || 0, e);
+    }
+    this.predStats.frames += p ? 1 : 0;
+    this.predStats.maxMs = Math.max(this.predStats.maxMs, ms);
+    this.predStats.sumMs += ms;
+    this.predRaf = p ? requestAnimationFrame(() => this.predTick()) : 0;
   }
 
   // 每帧操作线框：矩形 = 这一帧 A 端执行过的操作，按层着色，0.7 秒淡出（零往返）
@@ -428,6 +471,7 @@ class App {
       this.x.hj_wheel(x, y, e.deltaX * this.cli.wheelMul, e.deltaY * this.cli.wheelMul, Math.round(e.timeStamp) >>> 0);
       this.x.hj_input_flush();
       this.drain();
+      if (this.cli.predict) this.predStart();
     }, { passive: false });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => {
@@ -549,6 +593,8 @@ class App {
       this.guiCtl[p.key] = c;
     }
     const page = this.gui.addFolder('页面');
+    page.add(this.cli, 'predict').name('滚轮重投影（S4）').onChange((on) => { this.x.hj_predict(on ? 1 : 0, this.cli.predLat); try { localStorage.setItem('hjPredict', on ? '1' : '0'); } catch { /* ignore */ } });
+    page.add(this.cli, 'predLat', 30, 300, 10).name('重投影：在途 ms').onFinishChange((v) => { this.x.hj_predict(this.cli.predict ? 1 : 0, v); try { localStorage.setItem('hjPredLat', v); } catch { /* ignore */ } });
     page.add(this.cli, 'wheelMul', 0.2, 6, 0.1).name('滚轮倍率').onFinishChange((m) => { try { localStorage.setItem('hjWheel', m); } catch { /* ignore */ } });
     page.add({ f: () => this.exportLongShot() }, 'f').name('长截图（A 端 tile 地图）');
     page.add({ f: () => this.exportLongShotB() }, 'f').name('长截图（B 端：画布+条带）');

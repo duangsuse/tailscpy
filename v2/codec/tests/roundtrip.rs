@@ -840,3 +840,33 @@ fn lossy_photo_only_and_mirror_hash() {
     let (e, _) = enc.encode(photo_screen(0));
     assert_eq!(e.unwrap().stat.bytes[layer::LOSSY as usize], 0);
 }
+
+/// S4：解码器从大块竖直 COPY 认出滚动带；按「未来原点 − 现在原点」平移后的带内画面 == 未来真值（滚动条列除外）。
+#[test]
+fn reprojection_shift_matches_future_frame() {
+    let mut enc = Encoder::new(W, H, Config::default());
+    let mut dec = Decoder::new(W, H, 4);
+    let mut snaps = Vec::new();
+    for (k, off) in [0usize, 10, 20, 30, 40, 50].into_iter().enumerate() {
+        enc.set_time(k as u64 * 33);
+        let (e, _) = enc.encode(screen(off));
+        let e = e.unwrap();
+        dec.apply_at(e.epoch, e.origin, &e.ops).unwrap();
+        snaps.push((dec.fb().to_vec(), dec.band(), dec.origin()));
+    }
+    let (lo, hi) = dec.band().expect("应认出滚动带");
+    assert!(lo <= 60 && hi >= H - 8, "滚动带 {lo}..{hi}");
+    let mut view = Vec::new();
+    for back in 1..=3 {
+        let (fb, band, o) = &snaps[snaps.len() - 1 - back];
+        let d = dec.origin() - o;
+        assert!(d > 0);
+        let miss = hj_codec::render_shift(fb, W, H, *band, d, &mut view, 0);
+        assert_eq!(miss as i64, d, "前沿占位行数 = 位移");
+        let truth = screen(50);
+        let (lo, hi) = band.unwrap();
+        for y in lo..hi - d as usize {
+            assert_eq!(&view[y * W..y * W + W - 8], &truth[y * W..y * W + W - 8], "第 {y} 行（回看 {back} 帧）");
+        }
+    }
+}

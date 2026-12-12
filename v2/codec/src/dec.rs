@@ -41,6 +41,10 @@ pub struct Decoder {
     ops: Vec<[u32; 5]>,
     /// 最近一次 `apply` 触及的外接矩形 [x0,y0,x1,y1)，没变化为 None。
     pub dirty: Option<[u32; 4]>,
+    /// S4：滚动带（屏幕行 [lo, hi)）= 最近一个滚动帧里大块竖直 COPY 的源 ∪ 目标行。像素事实，不靠 A11y。换内容空间时清空。
+    band: Option<(usize, usize)>,
+    /// 本帧里见到的大块竖直 COPY 的行范围（帧结束时并入 band）。
+    band_cur: Option<(usize, usize)>,
 }
 
 impl Decoder {
@@ -65,6 +69,8 @@ impl Decoder {
             trace: false,
             ops: Vec::new(),
             dirty: None,
+            band: None,
+            band_cur: None,
         };
         d.reset();
         d
@@ -109,6 +115,21 @@ impl Decoder {
         }
         d.dirty = None;
         d
+    }
+
+    /// S4：最近的滚动带（屏幕行 [lo, hi)）。
+    pub fn band(&self) -> Option<(usize, usize)> {
+        self.band
+    }
+
+    pub fn epoch(&self) -> u32 {
+        self.epoch
+    }
+
+    /// S4 重投影（只是显示层）：把滚动带按 `d` 行平移后的画面写进 `out`——带内第 y 行显示内容行 `origin + d + y`，
+    /// 取当前画面带内第 y + d 行；带外照抄。取不到的行（滚动前沿）填 `ph`。返回占位行数。
+    pub fn render_shift(&self, d: i64, out: &mut Vec<u32>, ph: u32) -> usize {
+        render_shift(self.fb(), self.w, self.h, self.band, d, out, ph)
     }
 
     pub fn origin(&self) -> i64 {
@@ -222,6 +243,7 @@ impl Decoder {
     fn apply_inner(&mut self, epoch: u32, origin: i64, ops: &[u8], truth: Option<&[u32]>) -> Result<(), DecodeError> {
         if epoch != self.epoch {
             self.epoch = epoch;
+            self.band = None;
             self.map = crate::tile::TileMap::new(self.w);
             self.origin = origin;
         }
@@ -258,8 +280,12 @@ impl Decoder {
         cur.copy_from_slice(self.hist.back().unwrap());
         self.prev_origin = self.origin;
         self.origin = origin;
+        self.band_cur = None;
         match self.run(&mut rd, &mut cur, truth) {
             Ok(()) => {
+                if let Some(b) = self.band_cur.take() {
+                    self.band = Some(b);
+                }
                 self.push(cur, origin, epoch);
                 Ok(())
             }
@@ -298,6 +324,13 @@ impl Decoder {
                     let [sx, sy, dx, dy, cw, ch] = v;
                     if sx.saturating_add(cw) > w || dx.saturating_add(cw) > w || sy.saturating_add(ch) > h || dy.saturating_add(ch) > h {
                         return Err(DecodeError::Bounds);
+                    }
+                    if sy != dy && cw * 2 >= w {
+                        let (a, b) = (sy.min(dy), (sy + ch).max(dy + ch));
+                        self.band_cur = Some(match self.band_cur {
+                            None => (a, b),
+                            Some((x, y)) => (x.min(a), y.max(b)),
+                        });
                     }
                     let prev = self.hist.back().unwrap();
                     for r in 0..ch {
@@ -444,3 +477,22 @@ impl Decoder {
     }
 }
 
+/// 见 `Decoder::render_shift`（快照版：评测拿旧帧的画面与滚动带算）。
+pub fn render_shift(fb: &[u32], w: usize, h: usize, band: Option<(usize, usize)>, d: i64, out: &mut Vec<u32>, ph: u32) -> usize {
+    out.clear();
+    out.extend_from_slice(fb);
+    let Some((lo, hi)) = band else { return 0 };
+    let mut miss = 0;
+    for y in lo..hi.min(h) {
+        let src = y as i64 + d;
+        let row = &mut out[y * w..(y + 1) * w];
+        if src >= lo as i64 && src < hi as i64 {
+            let s = src as usize;
+            row.copy_from_slice(&fb[s * w..(s + 1) * w]);
+        } else {
+            row.fill(ph);
+            miss += 1;
+        }
+    }
+    miss
+}

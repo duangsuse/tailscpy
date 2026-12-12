@@ -45,6 +45,14 @@ struct Res {
     refine_bytes: u64,
     diff_px: u64,
     sq_err: f64,
+    /// S4（HJ_PREDICT=k）：用 k 帧前的 A 画面 + 滚动带按真实原点差平移，与这一帧真值比：带内预测行 / 其中逐位相同 / 占位行。
+    pred: [u64; 3],
+    pred_px_bad: u64,
+    /// S4：滚动帧的字节按「去程（露出没见过的内容）/ 回程（原点回到见过的范围）」分。
+    fwd_bytes: u64,
+    back_bytes: u64,
+    back_layers: [u64; 7],
+    back_rows: [u64; 4],
 }
 
 fn fnv(h: &mut u64, b: &[u8]) {
@@ -104,6 +112,10 @@ fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
     let mut i = 0u64;
     let refine_ms = enc.params().iter().find(|p| p.key == "refine_ms").map_or(300, |p| p.val as u64);
     let mut last_t: Option<u64> = None;
+    let pred_k: usize = std::env::var("HJ_PREDICT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut snaps: std::collections::VecDeque<(Vec<u32>, Option<(usize, usize)>, i64, u32)> = Default::default();
+    let mut view = Vec::new();
+    let mut seen: Option<(u32, i64, i64)> = None; // (epoch, 见过的原点下界, 上界)
     while let Some((_seq, t)) = rep.advance().expect("trace 读取失败") {
         r.frames += 1;
         let px = rep.cur_px();
@@ -138,6 +150,22 @@ fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
             let m = msg::frame(fid, flags, e.epoch, e.origin, &e.ops);
             r.bytes += m.len() as u64;
             r.sizes.push(m.len() as u32);
+            if e.stat.copies > 0 {
+                // 屏幕覆盖内容 [o, o+h)；回程 = 这一屏完全落在见过的范围里
+                let (o, h) = (e.origin, tr.h as i64);
+                match seen {
+                    Some((ep, lo, hi)) if ep == e.epoch => {
+                        if o >= lo && o + h <= hi {
+                            r.back_bytes += m.len() as u64;
+                            if std::env::var_os("HJ_BACKLIST").is_some() && m.len() > 3000 { eprintln!("BACK #{} {}B o={} resid={} bytes={:?}", i - 1, m.len(), o, e.stat.rows_resid, e.stat.bytes); }
+                            for (k, b) in e.stat.bytes.iter().enumerate() { r.back_layers[k] += *b as u64; }
+                            r.back_rows[0] += e.stat.pool_rows as u64; r.back_rows[1] += e.stat.canvas_rows as u64; r.back_rows[2] += e.stat.rows_resid as u64; r.back_rows[3] += 1;
+                        } else { r.fwd_bytes += m.len() as u64; }
+                        seen = Some((ep, lo.min(o), hi.max(o + h)));
+                    }
+                    _ => { r.fwd_bytes += m.len() as u64; seen = Some((e.epoch, o, o + h)); }
+                }
+            }
             r.frame_ref += e.stat.frame_ref as usize;
             r.copy_frames += (e.stat.copies > 0) as usize;
             r.copy_rows += e.stat.rows_dirty as u64 - e.stat.rows_resid as u64;
@@ -179,6 +207,25 @@ fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
                     png(&format!("{dir}/{}-{}-{tag}.png", r.name.replace('/', "_"), i - 1), tr.w, tr.h, &rgb);
                 }
             }
+        }
+        if pred_k > 0 {
+            if snaps.len() == pred_k {
+                let (fb, band, o, ep) = &snaps[0];
+                let d = dec.origin() - o;
+                if *ep == dec.epoch() && d != 0 && band.is_some() {
+                    let (lo, hi) = band.unwrap();
+                    hj_codec::render_shift(fb, tr.w, tr.h, *band, d, &mut view, 0);
+                    for y in lo..hi {
+                        let src = y as i64 + d;
+                        if src < lo as i64 || src >= hi as i64 { r.pred[2] += 1; continue; }
+                        r.pred[0] += 1;
+                        let (a, b) = (&view[y * tr.w..(y + 1) * tr.w], &px[y * tr.w..(y + 1) * tr.w]);
+                        if a == b { r.pred[1] += 1; } else { r.pred_px_bad += a.iter().zip(b).filter(|(p, q)| p != q).count() as u64; }
+                    }
+                }
+                snaps.pop_front();
+            }
+            snaps.push_back((dec.fb().to_vec(), dec.band(), dec.origin(), dec.epoch()));
         }
         // 正确性（规则 6：A 的画面对真值）：不同的像素只允许落在照片区（有损）；照片区以外一个都不许错
         let mut bad_outside = false;
@@ -236,6 +283,12 @@ fn main() {
         if r.est[0] > 0 { eprintln!("  JPEG 估算: 总 {} KB，其中大图片类字面量 {} KB → q60 {} KB / q85 {} KB", r.bytes / 1024, r.est[0] / 1024, r.est[1] / 1024, r.est[2] / 1024); }
         if std::env::var_os("HJ_USEC").is_some() { let n = r.changed.max(1) as u64; eprintln!("  µs/帧 平均: 比较+哈希 {} 位移段(含find) {} 其中find {} 残差 {} 总 {}（镜像 {} 守卫 {}）", r.us[0] / n, r.us[1] / n, r.us[2] / n, r.us[3] / n, r.us[4] / n, r.us_m[0] / n, r.us_m[1] / n); }
         eprintln!("{:48} {:4} 帧 {:8.1} KB  失败 {}", r.name, r.frames, r.bytes as f64 / 1e3, r.fails);
+        if r.back_bytes > 0 {
+            eprintln!("    滚动帧：去程 {:.1} KB，回程 {:.1} KB（回程/去程 {:.1}%）；回程按层 KB [hist,copy,fill,ui,img,pool,lossy] {:?}；回程 {} 帧 池行 {} 画布行 {} 残差行 {}", r.fwd_bytes as f64 / 1e3, r.back_bytes as f64 / 1e3, r.back_bytes as f64 * 100.0 / r.fwd_bytes.max(1) as f64, r.back_layers.map(|b| b / 1000), r.back_rows[3], r.back_rows[0], r.back_rows[1], r.back_rows[2]);
+        }
+        if r.pred[0] > 0 {
+            eprintln!("    重投影（{} 帧前的画面平移）：带内预测 {} 行，逐位相同 {:.1}%，错 {} px；前沿占位 {} 行", std::env::var("HJ_PREDICT").unwrap_or_default(), r.pred[0], r.pred[1] as f64 * 100.0 / r.pred[0] as f64, r.pred_px_bad, r.pred[2]);
+        }
         if r.lossy_px > 0 || r.diff_px > 0 {
             let psnr = if r.sq_err > 0.0 { 10.0 * (255.0f64 * 255.0 * 3.0 * r.diff_px as f64 / r.sq_err).log10() } else { f64::INFINITY };
             eprintln!("    有损: JPEG {:.1} KB（{} Mpx）守卫补发 {} px，停稳补发 {} 帧 {:.1} KB；与真值不同 {} px·帧，这些像素 PSNR {:.1} dB", r.lossy_bytes as f64 / 1e3, r.lossy_px / 1_000_000, r.guard_px, r.refine_frames, r.refine_bytes as f64 / 1e3, r.diff_px, psnr);

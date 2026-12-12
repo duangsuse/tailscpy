@@ -76,7 +76,7 @@ export const installAuto = (app) => {
         await rec(`back-${i + 1}`, back);
       }
     } else if (kind === 'wheel' || kind === 'canvas') {
-      const wh = (dy) => { app.x.hj_wheel(app.W / 2, app.H * 0.7, 0, dy, Math.round(performance.now()) >>> 0); app.x.hj_input_flush(); app.drain(); };
+      const wh = (dy) => { app.x.hj_wheel(app.W / 2, app.H * 0.7, 0, dy, Math.round(performance.now()) >>> 0); app.x.hj_input_flush(); app.drain(); if (app.cli.predict) app.predStart(); };
       const burst = (dy) => async () => { for (let i = 0; i < 30; i++) { wh(dy); await sleep(16); } };
       if (kind === 'wheel') {
         for (let k = 0; k < 3; k++) steps.push(await app.step(`wheel-down-${k}`, async () => { for (let i = 0; i < 30; i++) { wh(-50); await sleep(16); } }, 3000));
@@ -214,6 +214,7 @@ export const installAuto = (app) => {
     } catch (e) { appSwitch = { error: String(e) }; }
 
     rep.appSwitch = appSwitch;
+    rep.pred = app.predStats || null;
     await fetch('/report', { method: 'POST', body: JSON.stringify(rep) });
     document.title = 'DONE';
     console.log('REPORT ' + JSON.stringify(rep));

@@ -27,7 +27,7 @@ def stats():
     except Exception as e: return None
 if stats() is None: sys.exit("B 上的守护进程没起（先 daemon/run.sh <B序列号>）")
 urllib.request.urlopen(urllib.request.Request(base + "/report", data=b"null", method="POST"), timeout=3)   # 清掉上一轮的旧报告
-q = (f"t={tok}&" if tok else "") + f"app={a.app}&w={a.w}&h={a.h}&dpi={a.dpi}&fps={a.fps}&auto={a.auto}" + ("" if a.no_verify else "&verify=1")
+q = (f"t={tok}&" if tok else "") + f"app={a.app}&w={a.w}&h={a.h}&dpi={a.dpi}&fps={a.fps}&auto={a.auto}" + ("" if a.no_verify else "&verify=1") + os.environ.get("HJ_URL_EXTRA", "")
 url = f"{base}/?{q}"
 cleanup = []
 rec_dev = None
@@ -108,6 +108,10 @@ if r.get("wire"):
     else:
         n = w.get("rects", 0)
         print(f"r 键线框：A 端这一帧的操作矩形 {n} 个" + (" ✔" if n > 0 else "（没有记录到操作）"))
+if r.get("pred"):
+    pr = r["pred"]
+    n = max(pr.get("ticks", 0), 1)
+    print(f"S4 重投影：预测画面 {pr['frames']} 帧，主线程单帧 平均 {pr['sumMs'] / n:.2f} ms / 最大 {pr['maxMs']:.2f} ms（闸 < 8）；平均偏移 {pr['absD'] / n:.1f} 行，最大 {pr['maxD']} 行；预测误差（80ms 后 B 原点 vs 当时显示）平均 {pr.get('errSum', 0) / max(pr.get('errN', 0), 1):.1f} 行，最大 {pr.get('errMax', 0)} 行（{pr.get('errN', 0)} 样本）；不预测时平均 {pr.get('errBase', 0) / max(pr.get('errN', 0), 1):.1f} 行")
 for k in ("frame_bytes", "acq_ms", "copy_ms", "queue_ms", "enc_diff_ms", "enc_motion_ms", "enc_find_ms", "enc_resid_ms", "enc_other_ms", "enc_ms", "send_ms", "cap_to_sent_ms", "decode_ms"):
     if k in s: print(f"  {k:18}", s[k])
 print("输入→首个新帧分段（B 上同一时钟，ms；不含网络往返与 A 端解码上屏）:")

@@ -53,6 +53,30 @@ struct Viewer {
     /// 长截图的结果：像素（RGBA，每行 w 像素）+ 一份元数据 JSON（tile 地图的内部状态）。
     shot: Vec<u32>,
     shot_meta: String,
+    pred: Pred,
+}
+
+/// S4 重投影（只是显示层，不进任何缓存、不进哈希账）：滚轮发出去后 A 立即把滚动带按「还在路上的位移」平移显示。
+/// 预测原点 = B 帧带来的当前内容原点 + 最近 `lat` ms 内发出的滚轮位移。更早的输入应当已经体现在 B 的帧里；
+/// 没体现（到头了、App 不跟手）就不再预测它，偏移在 `lat` 内自己衰减到 0 = 回弹。不需要猜 B 什么时候停。
+struct Pred {
+    on: bool,
+    active: bool,
+    epoch: u32,
+    /// (发出时刻 ms, dy)
+    recent: std::collections::VecDeque<(f64, f64)>,
+    lat: f64,
+    /// 增益：最近 400 ms 里 B 原点实际走的 / 对应（早 lat）的输入位移。到头了 → 0，预测自己关掉；跟手 → ≈1。
+    /// 按方向分开（[往下, 往上]）：一端到头不影响反方向
+    gain: [f64; 2],
+    /// (时刻, B 原点) —— 原点变了才记
+    origins: std::collections::VecDeque<(f64, i64)>,
+    /// 最近 1 s 的全部滚轮输入（算增益用；`recent` 只留在途的）
+    inputs: std::collections::VecDeque<(f64, f64)>,
+    view: Vec<u32>,
+    /// 最近一次 `hj_view` 的偏移与占位行数（HUD / 测试用）
+    d: i64,
+    miss: u32,
 }
 
 thread_local! {
@@ -61,6 +85,7 @@ thread_local! {
         status: String::new(), apps: String::new(), fid: 0, hash: 0, frames: 0,
         resyncing: false, seen: 0, layers: String::new(), stack_depth: 0, stack_top: String::new(), want: true,
         shot: Vec::new(), shot_meta: String::new(),
+        pred: Pred { on: true, active: false, epoch: 0, recent: std::collections::VecDeque::new(), lat: 80.0, gain: [1.0, 1.0], origins: std::collections::VecDeque::new(), inputs: std::collections::VecDeque::new(), view: Vec::new(), d: 0, miss: 0 },
     }) };
 }
 
@@ -315,7 +340,103 @@ pub extern "C" fn hj_touch(phase: u32, id: u32, x: f32, y: f32, pressure: u32, t
 
 #[unsafe(no_mangle)]
 pub extern "C" fn hj_wheel(x: f32, y: f32, dx: f32, dy: f32, t_ms: u32) {
-    with(|v| v.events.push(Input::Wheel(Wheel { at: Pt { x, y }, dx, dy, t: t_ms })));
+    with(|v| {
+        v.events.push(Input::Wheel(Wheel { at: Pt { x, y }, dx, dy, t: t_ms }));
+        let Some(dec) = v.dec.as_ref() else { return };
+        let p = &mut v.pred;
+        if !p.on || dec.band().is_none() {
+            return;
+        }
+        if !p.active || p.epoch != dec.epoch() {
+            p.active = true;
+            p.recent.clear();
+            p.inputs.clear();
+            p.origins.clear();
+            if p.epoch != dec.epoch() {
+                p.gain = [1.0, 1.0];
+            }
+            p.origins.push_back((t_ms as f64, dec.origin()));
+            p.epoch = dec.epoch();
+        }
+        p.recent.push_back((t_ms as f64, dy as f64));
+        p.inputs.push_back((t_ms as f64, dy as f64));
+    });
+}
+
+/// S4：开 / 关重投影（页面面板）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_predict(on: u32, lat_ms: u32) {
+    with(|v| {
+        v.pred.on = on != 0;
+        v.pred.active &= on != 0;
+        if lat_ms > 0 {
+            v.pred.lat = lat_ms as f64;
+        }
+    });
+}
+
+/// S4：此刻该显示的画面。返回 null = 没在预测，照常画帧缓冲；否则是 w×h 的 RGBA（滚动带已平移）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_view(now_ms: f64) -> *const u8 {
+    with(|v| {
+        let Some(dec) = v.dec.as_ref() else { return std::ptr::null() };
+        let p = &mut v.pred;
+        if !p.active {
+            return std::ptr::null();
+        }
+        if p.epoch != dec.epoch() || dec.band().is_none() {
+            p.active = false;
+            return std::ptr::null();
+        }
+        while p.recent.front().is_some_and(|&(t, _)| t < now_ms - p.lat) {
+            p.recent.pop_front();
+        }
+        let o = dec.origin();
+        if p.origins.back().is_none_or(|&(_, x)| x != o) {
+            p.origins.push_back((now_ms, o));
+        }
+        while p.origins.len() > 1 && p.origins[1].0 < now_ms - 400.0 {
+            p.origins.pop_front();
+        }
+        while p.inputs.front().is_some_and(|&(t, _)| t < now_ms - 1000.0) {
+            p.inputs.pop_front();
+        }
+        // 增益：窗口 [now-400, now] 里 B 走的 vs 窗口 [now-400-lat, now-lat] 里发的
+        let moved = (o - p.origins.front().map_or(o, |&(_, x)| x)) as f64;
+        let sent: f64 = p.inputs.iter().filter(|&&(t, _)| t >= now_ms - 400.0 - p.lat && t < now_ms - p.lat).map(|&(_, dy)| dy).sum();
+        if sent.abs() >= 50.0 {
+            p.gain[(sent < 0.0) as usize] = (moved / sent).clamp(0.0, 1.2);
+        }
+        let fly: f64 = p.recent.iter().map(|&(_, dy)| dy).sum();
+        let d = (p.gain[(fly < 0.0) as usize] * fly).round() as i64;
+        if p.recent.is_empty() {
+            p.active = false;
+            p.d = 0;
+            return std::ptr::null();
+        }
+        let (lo, hi) = dec.band().unwrap();
+        let span = (hi - lo) as i64;
+        let d = d.clamp(-span, span);
+        let (w, _) = dec.size();
+        // 占位：滚动带边缘那一行左侧的颜色（多半是列表底色）
+        let edge = if d > 0 { hi - 1 } else { lo };
+        let ph = dec.fb()[edge * w + 1];
+        p.miss = dec.render_shift(d, &mut p.view, ph) as u32;
+        p.d = d;
+        p.view.as_ptr().cast()
+    })
+}
+
+/// S4：现在 B 的内容原点（预测误差统计用：预测原点 = 它 + 偏移）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_pred_origin() -> f64 {
+    with(|v| v.dec.as_ref().map_or(0.0, |d| d.origin() as f64))
+}
+
+/// S4：最近一次 `hj_view` 的偏移（行）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_pred_d() -> i32 {
+    with(|v| if v.pred.active { v.pred.d as i32 } else { 0 })
 }
 
 /// kind: 0 Tap(x,y) 1 Swipe(x,y→a,b) 2 Scroll(x,y,dx=a,dy=b,ms) 3 Back
