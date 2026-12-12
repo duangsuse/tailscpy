@@ -1,51 +1,52 @@
 模拟时钟 200 ms/帧
 语料 786 帧（11 个 App），1080×2640，设备 PNG 240.1 MB
 配置                         总KB     KB/帧    PNG% | history    copy    fill  lit-ui lit-img    pool |    enc中位  enc p90    dec中位
-全开（当前默认）               39394.0     71.6   16.4% |       0      39       8   14149   25147      49 |     7.6ms    34.5ms     4.5ms
-关滚动检测(COPY)            45329.0     82.4   18.9% |       0      14       9   15103   30168      33 |     5.8ms    34.5ms     3.7ms
-关精灵池                   69319.5    126.0   28.9% |       0      42      10   20154   49111       0 |    12.9ms    36.3ms     7.2ms
-关滚动画布                  41938.5     76.3   17.5% |       0      40       8   14373   27492      22 |     8.4ms    35.0ms     4.7ms
-关边缘带COPY               39394.0     71.6   16.4% |       0      39       8   14149   25147      49 |     8.3ms    35.4ms     4.5ms
-只留 FILL/LIT            87153.5    158.5   36.3% |       0      17      11   24577   62547       0 |    14.2ms    35.6ms     6.9ms
-zstd 级别 1              40472.8     73.6   16.9% |       0      39       8   15494   24880      49 |     8.1ms    34.5ms     4.5ms
-zstd 级别 19             33112.5     60.2   13.8% |       0      39       8   10497   22517      49 |    29.3ms   362.9ms     4.4ms
+全开（当前默认）               41184.4     74.9   17.2% |       0      37       8   14089   26998      50 |    10.1ms    50.7ms     5.6ms
+关滚动检测(COPY)            47309.6     86.0   19.7% |       0      14       9   15173   32080      32 |     8.3ms    51.6ms     5.5ms
+关精灵池                   69360.0    126.1   28.9% |       0      40      10   20146   49162       0 |    18.0ms    55.5ms     7.7ms
+关滚动画布                  43921.7     79.9   18.3% |       0      38       8   14333   29518      21 |    11.7ms    50.0ms     5.9ms
+关边缘带COPY               41184.4     74.9   17.2% |       0      37       8   14089   26998      50 |    11.4ms    51.7ms     5.4ms
+只留 FILL/LIT            87153.5    158.5   36.3% |       0      17      11   24577   62547       0 |    19.1ms    50.6ms     8.8ms
+zstd 级别 1              42238.2     76.8   17.6% |       0      37       8   15435   26706      50 |    10.6ms    48.8ms     5.3ms
+zstd 级别 19             34837.9     63.3   14.5% |       0      37       8   10448   24292      50 |    38.6ms   515.2ms     5.7ms
 
 按交互类型（默认配置）：
 kind               帧数       下行KB     PNG KB       占比
-back               87    14274.2    60601.5    36.2%
-tap               221    10466.9    43784.1    26.6%
-launch             28     8791.4    13525.7    22.3%
-scroll_step       335     4582.3    90872.6    11.6%
-recover            48      646.4    13330.2     1.6%
-scroll_end         67      632.8    17985.7     1.6%
+back               87    16096.7    60601.5    39.1%
+tap               221    10462.8    43784.1    25.4%
+launch             28     8717.7    13525.7    21.2%
+scroll_step       335     4629.4    90872.6    11.2%
+recover            48      654.0    13330.2     1.6%
+scroll_end         67      623.7    17985.7     1.5%
 
 每帧字节分布（KB）：
 kind               帧数       中位      p90      p99       最大    >30KB
-back               87      0.7    203.8   1781.2   2296.9      25%
-tap               221     14.4    140.7    291.2    669.9      43%
-launch             28     72.5   1342.6   1615.9   1741.7      61%
-scroll_step       335      0.0     37.9    164.3    247.4      12%
-recover            48      7.1     27.6    107.9    108.3      10%
-scroll_end         67      0.0     18.8    116.1    168.7       9%
-全部                786      0.3    104.0   1484.1   2296.9      23%
+back               87      0.7    216.9   1781.5   2296.9      28%
+tap               221     14.1    141.1    291.2    669.9      42%
+launch             28     64.2   1342.6   1615.9   1741.7      57%
+scroll_step       335      0.0     48.7    164.3    247.4      13%
+recover            48      7.2     27.6    107.9    108.3      10%
+scroll_end         67      0.0     16.9    116.1    168.7       9%
+全部                786      0.3    106.7   1605.3   2296.9      24%
 
-COPY 命中 89/550 帧（16%），平移后残差行占比中位 100%
+COPY 命中 88/550 帧（16%），平移后残差行占比中位 100%
 
 按 App：
-InfinityLoop1309.NewPipeEnhanced             8367.4 KB 下行     59775.6 KB PNG
+InfinityLoop1309.NewPipeEnhanced             8370.2 KB 下行     59775.6 KB PNG
+com.google.android.calendar                  6228.4 KB 下行     19128.8 KB PNG
 com.aefyr.sai                                5719.2 KB 下行     21167.4 KB PNG
-com.android.settings                         4460.2 KB 下行     25074.1 KB PNG
-com.google.android.calendar                  4406.6 KB 下行     19128.8 KB PNG
+com.android.settings                         4462.9 KB 下行     25074.1 KB PNG
 org.qpython.qpy                              3628.2 KB 下行     17465.6 KB PNG
-com.and96.aggregator_news                    3528.5 KB 下行     15463.3 KB PNG
-com.absinthe.libchecker                      2491.9 KB 下行     22488.9 KB PNG
-com.sirma.mobile.bible.android               2311.8 KB 下行     16372.5 KB PNG
+com.and96.aggregator_news                    3531.7 KB 下行     15463.3 KB PNG
+com.absinthe.libchecker                      2463.8 KB 下行     22488.9 KB PNG
+com.sirma.mobile.bible.android               2292.2 KB 下行     16372.5 KB PNG
 com.azefsw.audioconnect                      1998.1 KB 下行     18031.1 KB PNG
-de.szalkowski.activitylauncher               1690.6 KB 下行     18882.7 KB PNG
-com.miui.calculator                           791.4 KB 下行      6250.0 KB PNG
+de.szalkowski.activitylauncher               1698.3 KB 下行     18882.7 KB PNG
+com.miui.calculator                           791.3 KB 下行      6250.0 KB PNG
 
 最重的 10 帧：
     2352.0 KB  com.android.settings:0002 back
+    1824.2 KB  com.google.android.calendar:0096 back
     1823.9 KB  com.google.android.calendar:0084 back
     1823.6 KB  com.google.android.calendar:0062 back
     1783.5 KB  InfinityLoop1309.NewPipeEnhanced:0047 launch
@@ -54,4 +55,3 @@ com.miui.calculator                           791.4 KB 下行      6250.0 KB PNG
     1654.7 KB  InfinityLoop1309.NewPipeEnhanced:0000 launch
     1643.8 KB  org.qpython.qpy:0509 back
     1519.7 KB  InfinityLoop1309.NewPipeEnhanced:0001 launch
-    1374.8 KB  InfinityLoop1309.NewPipeEnhanced:0046 launch

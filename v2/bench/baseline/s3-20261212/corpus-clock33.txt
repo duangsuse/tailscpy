@@ -1,47 +1,47 @@
 模拟时钟 33 ms/帧
 语料 786 帧（11 个 App），1080×2640，设备 PNG 240.1 MB
 配置                         总KB     KB/帧    PNG% | history    copy    fill  lit-ui lit-img    pool |    enc中位  enc p90    dec中位
-全开（当前默认）               62474.4    113.6   26.0% |       0      41      10   16611   45770      40 |    10.0ms    35.0ms     5.3ms
-关滚动检测(COPY)            73595.9    133.8   30.7% |       0      16       9   20280   53272      16 |    10.4ms    35.5ms     4.5ms
-关精灵池                   69319.5    126.0   28.9% |       0      42      10   20154   49111       0 |    12.7ms    37.1ms     6.9ms
-关滚动画布                  62403.6    113.5   26.0% |       0      41       9   16349   45987      15 |    10.0ms    36.5ms     5.4ms
-关边缘带COPY               62474.4    113.6   26.0% |       0      41      10   16611   45770      40 |    10.5ms    36.4ms     5.6ms
-只留 FILL/LIT            87153.5    158.5   36.3% |       0      17      11   24577   62547       0 |    14.5ms    35.7ms     6.7ms
-zstd 级别 1              63659.3    115.7   26.5% |       0      41      10   18169   45397      40 |    10.4ms    35.6ms     5.7ms
-zstd 级别 19             52779.5     96.0   22.0% |       0      41      10   12239   40446      40 |    53.8ms   614.5ms     5.0ms
+全开（当前默认）               62434.7    113.5   26.0% |       0      39       9   16523   45820      42 |    14.7ms    53.8ms     6.7ms
+关滚动检测(COPY)            73595.9    133.8   30.7% |       0      16       9   20280   53272      16 |    14.2ms    51.9ms     7.3ms
+关精灵池                   69360.0    126.1   28.9% |       0      40      10   20146   49162       0 |    17.5ms    53.2ms     7.5ms
+关滚动画布                  62441.8    113.5   26.0% |       0      39       9   16318   46059      15 |    13.9ms    53.2ms     6.2ms
+关边缘带COPY               62434.7    113.5   26.0% |       0      39       9   16523   45820      42 |    15.3ms    54.6ms     6.9ms
+只留 FILL/LIT            87153.5    158.5   36.3% |       0      17      11   24577   62547       0 |    18.8ms    50.2ms     8.8ms
+zstd 级别 1              63622.5    115.7   26.5% |       0      39       9   18084   45447      42 |    14.3ms    50.6ms     7.1ms
+zstd 级别 19             52765.3     95.9   22.0% |       0      39       9   12187   40486      42 |    70.0ms   760.5ms     6.7ms
 
 按交互类型（默认配置）：
 kind               帧数       下行KB     PNG KB       占比
-back               87    31469.0    60601.5    50.4%
-tap               221    13240.4    43784.1    21.2%
+back               87    31472.9    60601.5    50.4%
+tap               221    13226.5    43784.1    21.2%
 launch             28     8656.5    13525.7    13.9%
-scroll_step       335     4834.1    90872.6     7.7%
-recover            48     3038.0    13330.2     4.9%
-scroll_end         67     1236.5    17985.7     2.0%
+scroll_step       335     4860.8    90872.6     7.8%
+recover            48     2981.6    13330.2     4.8%
+scroll_end         67     1236.4    17985.7     2.0%
 
 每帧字节分布（KB）：
 kind               帧数       中位      p90      p99       最大    >30KB
 back               87     10.2   1745.4   2296.9   2297.0      45%
 tap               221     25.2    150.2    355.1    869.5      47%
 launch             28     64.2   1346.7   1615.9   1741.7      61%
-scroll_step       335      0.0     52.4    164.3    247.4      13%
+scroll_step       335      0.0     55.2    164.3    247.4      13%
 recover            48      7.7     92.8    869.4    869.7      35%
 scroll_end         67      0.0     75.4    155.8    169.1      18%
 全部                786      0.6    128.8   1780.9   2297.0      30%
 
-COPY 命中 89/550 帧（16%），平移后残差行占比中位 100%
+COPY 命中 88/550 帧（16%），平移后残差行占比中位 100%
 
 按 App：
-com.google.android.calendar                 12317.3 KB 下行     19128.8 KB PNG
-InfinityLoop1309.NewPipeEnhanced            10251.4 KB 下行     59775.6 KB PNG
-com.android.settings                         9139.3 KB 下行     25074.1 KB PNG
+com.google.android.calendar                 12245.1 KB 下行     19128.8 KB PNG
+InfinityLoop1309.NewPipeEnhanced            10254.2 KB 下行     59775.6 KB PNG
+com.android.settings                         9131.7 KB 下行     25074.1 KB PNG
 org.qpython.qpy                              8116.6 KB 下行     17465.6 KB PNG
 com.aefyr.sai                                7868.7 KB 下行     21167.4 KB PNG
-com.and96.aggregator_news                    4153.6 KB 下行     15463.3 KB PNG
+com.and96.aggregator_news                    4155.0 KB 下行     15463.3 KB PNG
 com.sirma.mobile.bible.android               3464.0 KB 下行     16372.5 KB PNG
 com.absinthe.libchecker                      2516.5 KB 下行     22488.9 KB PNG
 com.azefsw.audioconnect                      2015.6 KB 下行     18031.1 KB PNG
-de.szalkowski.activitylauncher               1730.6 KB 下行     18882.7 KB PNG
+de.szalkowski.activitylauncher               1766.5 KB 下行     18882.7 KB PNG
 com.miui.calculator                           900.7 KB 下行      6250.0 KB PNG
 
 最重的 10 帧：
