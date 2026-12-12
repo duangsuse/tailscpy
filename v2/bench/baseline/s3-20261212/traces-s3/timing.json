@@ -1,0 +1,19 @@
+{
+  "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744": {"enc_ms_p50":1.37,"enc_ms_p90":2.77,"enc_ms_max":11.03},
+  "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731": {"enc_ms_p50":1.30,"enc_ms_p90":1.72,"enc_ms_max":11.89},
+  "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711": {"enc_ms_p50":1.60,"enc_ms_p90":2.46,"enc_ms_max":12.08},
+  "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651": {"enc_ms_p50":1.79,"enc_ms_p90":9.58,"enc_ms_max":15.29},
+  "com.absinthe.libchecker/canvas/20261212-164852": {"enc_ms_p50":1.93,"enc_ms_p90":3.12,"enc_ms_max":9.03},
+  "com.absinthe.libchecker/drag3s/20261212-164840": {"enc_ms_p50":1.69,"enc_ms_p90":3.04,"enc_ms_max":9.22},
+  "com.absinthe.libchecker/fling/20261212-164819": {"enc_ms_p50":1.71,"enc_ms_p90":2.37,"enc_ms_max":8.60},
+  "com.absinthe.libchecker/wheel/20261212-164804": {"enc_ms_p50":1.74,"enc_ms_p90":2.69,"enc_ms_max":13.23},
+  "com.android.settings/canvas/20261212-164619": {"enc_ms_p50":0.45,"enc_ms_p90":1.53,"enc_ms_max":5.19},
+  "com.android.settings/drag3s/20261212-164557": {"enc_ms_p50":0.43,"enc_ms_p90":1.52,"enc_ms_max":4.89},
+  "com.android.settings/fling/20261212-164533": {"enc_ms_p50":0.45,"enc_ms_p90":2.03,"enc_ms_max":5.61},
+  "com.android.settings/wheel/20261212-164506": {"enc_ms_p50":0.42,"enc_ms_p90":1.49,"enc_ms_max":6.95},
+  "de.szalkowski.activitylauncher/canvas/20261212-174111": {"enc_ms_p50":3.49,"enc_ms_p90":4.80,"enc_ms_max":7.85},
+  "de.szalkowski.activitylauncher/drag3s/20261212-174042": {"enc_ms_p50":2.81,"enc_ms_p90":4.21,"enc_ms_max":7.70},
+  "de.szalkowski.activitylauncher/fling/20261212-174053": {"enc_ms_p50":3.23,"enc_ms_p90":5.17,"enc_ms_max":7.94},
+  "de.szalkowski.activitylauncher/wheel/20261212-174026": {"enc_ms_p50":3.07,"enc_ms_p90":4.49,"enc_ms_max":8.12},
+  "_": 0
+}
