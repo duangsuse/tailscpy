@@ -75,6 +75,12 @@ class ShellInput(private val env: ShellEnv, private val cap: Capture, private va
     private var remX = 0f; private var remY = 0f         // 还没走完的位移
     private var lastWheel = 0L
     private var wheelTick: ScheduledFuture<*>? = null
+    private var justPressed = false   // 刚因出屏重新按下、还没走成一步
+
+    private fun wheelUp(phase: Int) {
+        touch(WHEEL_ID, phase, wheelX, wheelY); wheelDown = false; remX = 0f; remY = 0f; justPressed = false
+        wheelTick?.cancel(false); wheelTick = null
+    }
 
     @Synchronized override fun wheel(x: Float, y: Float, dx: Float, dy: Float) {
         if (cap.displayId < 0) return
@@ -83,27 +89,34 @@ class ShellInput(private val env: ShellEnv, private val cap: Capture, private va
             touch(WHEEL_ID, 0, x, y); wheelDown = true
             wheelTick = timer.scheduleAtFixedRate({ try { wheelStep() } catch (e: Throwable) { log("滚轮出错: $e") } }, 8, 8, TimeUnit.MILLISECONDS)
         }
-        remX -= dx; remY -= dy; lastWheel = SystemClock.uptimeMillis()
+        // 积压上限 4 屏：来回猛滚时不攒出走不完的位移
+        val lim = 4f * maxOf(cap.width, cap.height)
+        remX = (remX - dx).coerceIn(-lim, lim); remY = (remY - dy).coerceIn(-lim, lim); lastWheel = SystemClock.uptimeMillis()
     }
 
     @Synchronized private fun wheelStep() {
         if (!wheelDown) return
+        val idle = SystemClock.uptimeMillis() - lastWheel
         if (remX == 0f && remY == 0f) {
-            if (SystemClock.uptimeMillis() - lastWheel > 80) {
-                touch(WHEEL_ID, 2, wheelX, wheelY); wheelDown = false; wheelTick?.cancel(false); wheelTick = null
-            }
+            if (idle > 80) wheelUp(2)
             return
         }
-        fun part(r: Float) = if (kotlin.math.abs(r) <= 1f) r else (r * 0.4f).let { if (kotlin.math.abs(it) < 1f) kotlin.math.sign(r) else it }
+        // 兜底：最后一个滚轮事件之后 1.5s 还没走完，丢掉剩余位移抬手（手指绝不能一直按着，否则 App 卡在这个手势里、后续输入全无效）
+        if (idle > 1500) { log("滚轮积压没走完（${remX}, ${remY}），抬手"); wheelUp(3); return }
+        // 每步取剩余的 40%，至少 1px，至多 48px（一步跨太大必然出屏）
+        fun part(r: Float) = if (kotlin.math.abs(r) <= 1f) r else (r * 0.4f).let { if (kotlin.math.abs(it) < 1f) kotlin.math.sign(r) else it }.coerceIn(-48f, 48f)
         val sx = part(remX); val sy = part(remY)
         val nx = wheelX + sx; val ny = wheelY + sy
         val m = 16f
         if (nx < m || ny < m || nx > cap.width - m || ny > cap.height - m) {
-            touch(WHEEL_ID, 3, wheelX, wheelY)   // 出屏：取消（不 fling），回起点重新按
-            wheelX = wheelX0; wheelY = wheelY0
-            touch(WHEEL_ID, 0, wheelX, wheelY)
+            if (justPressed) { log("滚轮重新按下后仍无处可走，抬手"); wheelUp(3); return }
+            touch(WHEEL_ID, 3, wheelX, wheelY)   // 出屏：取消（不 fling），到运动方向的反侧重新按，保证有空间
+            wheelX = when { sx < 0 -> cap.width * 0.75f; sx > 0 -> cap.width * 0.25f; else -> wheelX0 }
+            wheelY = when { sy < 0 -> cap.height * 0.75f; sy > 0 -> cap.height * 0.25f; else -> wheelY0 }
+            touch(WHEEL_ID, 0, wheelX, wheelY); justPressed = true
             return
         }
+        justPressed = false
         remX -= sx; remY -= sy; wheelX = nx; wheelY = ny
         touch(WHEEL_ID, 1, nx, ny)
     }
@@ -121,5 +134,5 @@ class ShellInput(private val env: ShellEnv, private val cap: Capture, private va
         touch(0, 2, x1, y1)
     }
 
-    @Synchronized override fun reset() { pointers.clear(); wheelDown = false; wheelTick?.cancel(false); wheelTick = null }
+    @Synchronized override fun reset() { pointers.clear(); wheelDown = false; remX = 0f; remY = 0f; justPressed = false; wheelTick?.cancel(false); wheelTick = null }
 }
