@@ -1,0 +1,18 @@
+语料 /home/aa/corpus/razr-20261117：786 帧 1080x2640，时钟 33ms，参数 默认
+帧 786，变化帧 550；全部 0px 往返通过；编码耗时 112.5s（Python，仅供相对比较）
+App                                   帧      字节KB    PNG KB     占比
+com.android.settings                 91   12240.4   17180.2  71.2%
+com.absinthe.libchecker              86    2666.8   16265.5  16.4%
+com.sirma.mobile.bible.android       66    3229.1   12496.1  25.8%
+de.szalkowski.activitylauncher       96    2480.0   10784.7  23.0%
+com.azefsw.audioconnect             106    1759.5    9132.6  19.3%
+com.miui.calculator                  61    1000.7    5644.5  17.7%
+org.qpython.qpy                      51    8573.3   15037.9  57.0%
+com.and96.aggregator_news            66    4787.2   13007.2  36.8%
+com.aefyr.sai                        61    9421.0   17244.3  54.6%
+InfinityLoop1309.NewPipeEnhanced     61   14084.1   39455.8  35.7%
+com.google.android.calendar          41   12860.7   18566.6  69.3%
+合计                                  786   73102.9  174815.5  41.8%
+操作统计: {'frame_ref': 91, 'copy': 1183, 'copy_rows': 98741, 'sprite_ref': 893, 'sprite_rows': 98275, 'retain': 29, 'drop': 24, 'fill': 483, 'lit': 2179, 'lit_bytes': 74806214, 'lit_px': 457723739}
+流 sha256: 7353d77a23d38eaf
+两次运行逐字节相同

@@ -31,6 +31,16 @@
 | 你同时在用电脑 / Chrome | Claude 只在后台标签页里用 CDP 操作，不抢焦点、不动系统鼠标键盘；只碰标题带“活镜”的标签页 |
 | 停 host 误伤 | 只按 pid 文件 / 命令行端口结束自己那个；`adb forward` 只删自己那条 |
 
+## 参考实现（Python，`ref/`）
+
+codec 的精简参考实现，线格式与 Rust `mm2/codec` 的操作流一致，用作规格与离线消融沙盒（详见 [goal-v2.md §9.5](goal-v2.md)）。依赖只有 `uv`。
+
+```sh
+ref/eval.py --selftest                          # 一键：合成滚动场景，逐帧 0px + COPY / 条带池 / FRAME_REF 命中 + 两次运行一致（~10 s，免真机免语料）
+ref/eval.py ~/corpus/razr-20261117 --twice      # 真语料：786 帧逐帧 0px、分 App 字节表、流哈希两次相同
+ref/eval.py <语料> --clock 200 --opt pool_bytes=0   # 200 ms 真实节奏 + 消融（参数表见 ref/codec.py 的 PARAMS）
+```
+
 ## 录制与回放
 
 ```sh
@@ -107,6 +117,7 @@ mise use -g node@latest bun@latest
 | `viewer/` | TS + rd.wasm（M0 空壳） |
 | `bench/` | Rust：帧重放、朴素基线、网络模型、报表、x264 对照 |
 | `e2e/` | JS：调试口客户端、人工录制器、回放、场景 runner、探针 |
+| `ref/` | Python：codec 精简参考实现 + 评估台（`ref/eval.py --selftest` 一键） |
 | `cmp-scp/`、`old/`、`old-ov/` | 参考 / 对比用，不要改 |
 
 ## 查看端（浏览器看 / 点 B 上的 App）
