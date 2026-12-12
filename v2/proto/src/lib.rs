@@ -208,6 +208,8 @@ pub enum Lit {
     Zstd,
     /// zstd + 可逆变换（通道去相关 + 行差分）：图片类字面量省三成。
     ZstdXform,
+    /// zstd 压缩「目标 − 前面操作做完后的画面」的逐通道差（`op::LIT_ZSTD_DELTA`）。
+    ZstdDelta,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

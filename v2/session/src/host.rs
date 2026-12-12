@@ -573,8 +573,11 @@ impl Host {
         let srv = self;
         let mut layer_tick = 0u32;
         // 图片类字面量的可逆变换要客户端支持（握手时声明 Lit::ZstdXform）
-        let xform = conn.lit_caps.lock().unwrap().contains(&Lit::ZstdXform);
-        let enc = Encoder::new(s.w, s.h, presets::base_config(srv.cfg.hist, srv.cfg.zstd_level, xform));
+        let (xform, delta) = {
+            let caps = conn.lit_caps.lock().unwrap();
+            (caps.contains(&Lit::ZstdXform), caps.contains(&Lit::ZstdDelta))
+        };
+        let enc = Encoder::new(s.w, s.h, presets::base_config(srv.cfg.hist, srv.cfg.zstd_level, xform, delta));
         let interval = Duration::from_micros(1_000_000 / s.fps as u64);
         let mut p = Pump { host: srv, conn, s, enc, fid: 0, last_enc: Instant::now() - interval, fm: FrameMarks::default(), enc_start: 0 };
         // 参数：预设（按 App） → 全局覆盖 → 分 App 覆盖（用户显式设的优先）

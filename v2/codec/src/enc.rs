@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use crate::hash::{band, fold_rows, hash64, row_hash};
+use crate::hash::{band, cell_bounds, fold_rows, hash64, row_hash};
 use crate::ops::{op, put_varint};
 use crate::{BLACK, layer, rgb_of};
 
@@ -30,11 +30,26 @@ pub struct Config {
     pub edge_copy: bool,
     /// 图片类字面量用可逆变换（通道去相关 + 行差分）：照片省三成。客户端要支持（握手时声明 `Lit::ZstdXform`）。
     pub xform: bool,
+    /// S3 列格匹配：位移投票与 COPY 的单元从「整行中间带」改为「行 × 固定列格」（边缘各一格 + 中间带等分 `cells` 格）。
+    /// 图标 / 头像 / 晚到缩略图只弄脏自己那几格，其余格照常整段 COPY。false = 旧的整行匹配。
+    pub cell_copy: bool,
+    /// 列格 COPY 的最短行数（旧整行匹配用 `min_seg`）。
+    pub cell_min_seg: usize,
+    /// 图片类字面量两种编码（xform / 普通 zstd）都试，取小的。
+    pub lit_try_both: bool,
+    /// 残差矩形的横向位移 COPY（跑马灯、横向轮播：一块内容整体左右平移几像素）。
+    pub block_copy: bool,
+    /// 字面量增量编码（`op::LIT_ZSTD_DELTA`）：矩形里「目标 − 前面操作做完后的画面」几乎全 0 时，压差分，取最小的那种。客户端要支持。
+    pub delta_lit: bool,
+    /// 近似匹配的列格 COPY：整格哈希对不上、但与平移后的上一帧有这么多千分比的像素相同（0 = 关）的行段，也按平移搬过去，残差走增量字面量。
+    pub approx_milli: u32,
+    /// 整行投票找不到位移时退回逐格投票（贵：每格一张哈希表）。
+    pub cell_vote: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { hist: 4, zstd_level: 3, motion: true, pool_bytes: 64 << 20, retain_gap_ms: 150, page_stable_ms: 120, canvas: true, canvas_min_rows: 4, shift_rounds: 3, min_votes: 24, min_seg: 16, edge_copy: true, xform: true }
+        Self { hist: 4, zstd_level: 3, motion: true, pool_bytes: 64 << 20, retain_gap_ms: 150, page_stable_ms: 120, canvas: true, canvas_min_rows: 4, shift_rounds: 3, min_votes: 24, min_seg: 16, edge_copy: true, xform: true, cell_copy: true, cell_min_seg: 8, lit_try_both: true, block_copy: true, delta_lit: false, approx_milli: 0, cell_vote: true }
     }
 }
 
@@ -93,6 +108,8 @@ pub struct FrameStat {
     /// 完全落在左右边缘带（`hash::band` 之外的 40px，滚动条/渐隐所在）里的字面量矩形：像素数 / 字节数（含在 `bytes` 里）。
     /// 边缘带小矩形 COPY 搬了多少行。
     pub edge_copy_rows: u32,
+    /// 残差矩形横向位移 COPY 搬了多少像素。
+    pub block_copy_px: u64,
     pub lit_edge_px: u64,
     pub lit_edge_bytes: u32,
     /// 各层写出的操作流字节数，下标 = `layer::*`（0 是 FRAME_REF）。
@@ -148,6 +165,10 @@ pub struct Encoder {
     epoch: u32,
     /// 被淘汰（调小池容量）但还没告诉 A 的条带：下一帧操作流开头补 DROP。
     pending_drops: Vec<u64>,
+    /// 列格边界（`cell_bounds`）。
+    bounds: Vec<usize>,
+    /// 上一帧认出了滚动（有 COPY）：正在滚动中才值得用逐格投票兜底。
+    moving: bool,
 }
 
 /// 滚动画布：内容坐标 `cy = 屏幕行 + o`。每个跨度 = 池里某条带的一段（条带第 `sr` 行起、`n` 行）放在内容坐标 `start` 起。
@@ -357,6 +378,8 @@ impl Patch {
 /// 「平移/贴池之后的画面」按行取，不物化：第 r 行 = 池里的某行，或上一帧的第 `src[r]` 行。
 struct Base<'a> {
     patch: &'a Patch,
+    /// 列格 COPY 只搬了一部分列的行（整行已含搬来的列，其余列 = 上一帧同位置）。在贴池之后才生效：池贴整行，盖掉它。
+    cpatch: &'a Patch,
     prev: &'a [u32],
     src: &'a [usize],
     pool: &'a HashMap<u64, Strip>,
@@ -372,6 +395,7 @@ impl<'a> Base<'a> {
         }
         match self.from_pool.get(r).copied().flatten() {
             Some((id, sr)) => &self.pool[&id].px[sr as usize * w..(sr as usize + 1) * w],
+            None if self.cpatch.idx.contains_key(&r) => self.cpatch.row(r, w).unwrap(),
             None => &self.prev[self.src[r] * w..(self.src[r] + 1) * w],
         }
     }
@@ -386,6 +410,8 @@ struct Entry {
     full: Vec<u64>,
     /// 滚动检测与贴池用的行哈希（只含中间带）。
     rows: Vec<u64>,
+    /// 列格哈希：第 r 行第 c 格 = `cells[r * nc + c]`（`nc` 见 `Encoder::bounds`）。
+    cells: Vec<u64>,
 }
 
 /// 一遍扫描的结果：哪些行与上一帧不同，以及当前帧的行哈希（没变的行直接沿用上一帧的）。
@@ -394,19 +420,21 @@ struct Scan {
     nd: u32,
     full: Vec<u64>,
     rows: Vec<u64>,
+    cells: Vec<u64>,
 }
 
-fn scan(prev: &Entry, cur: &[u32], w: usize, h: usize) -> Scan {
-    let (lo, hi) = band(w);
-    let mut s = Scan { dirty: Vec::with_capacity(h), nd: 0, full: Vec::with_capacity(h), rows: Vec::with_capacity(h) };
+fn scan(prev: &Entry, cur: &[u32], w: usize, h: usize, bounds: &[usize]) -> Scan {
+    let nc = bounds.len() - 1;
+    let mut s = Scan { dirty: Vec::with_capacity(h), nd: 0, full: Vec::with_capacity(h), rows: Vec::with_capacity(h), cells: Vec::with_capacity(h * nc) };
     for y in 0..h {
         let (a, b) = (&prev.px[y * w..(y + 1) * w], &cur[y * w..(y + 1) * w]);
         if a == b {
             s.dirty.push(false);
             s.full.push(prev.full[y]);
             s.rows.push(prev.rows[y]);
+            s.cells.extend_from_slice(&prev.cells[y * nc..(y + 1) * nc]);
         } else {
-            let (f, m) = row_hash(b, lo, hi);
+            let (f, m) = row_hash(b, bounds, &mut s.cells);
             s.dirty.push(true);
             s.nd += 1;
             s.full.push(f);
@@ -416,10 +444,11 @@ fn scan(prev: &Entry, cur: &[u32], w: usize, h: usize) -> Scan {
     s
 }
 
-/// 整幅画面的 (整行哈希, 中间带哈希)。
-fn hash_rows(px: &[u32], w: usize) -> (Vec<u64>, Vec<u64>) {
-    let (lo, hi) = band(w);
-    px.chunks_exact(w).map(|r| row_hash(r, lo, hi)).unzip()
+/// 整幅画面的 (整行哈希, 中间带哈希, 列格哈希)。
+fn hash_rows(px: &[u32], w: usize, bounds: &[usize]) -> (Vec<u64>, Vec<u64>, Vec<u64>) {
+    let mut cells = Vec::new();
+    let (f, m) = px.chunks_exact(w).map(|r| row_hash(r, bounds, &mut cells)).unzip();
+    (f, m, cells)
 }
 
 type Copy = [usize; 6];
@@ -427,7 +456,7 @@ type Copy = [usize; 6];
 impl Encoder {
     pub fn new(w: usize, h: usize, cfg: Config) -> Self {
         let zs = zstd::bulk::Compressor::new(cfg.zstd_level).expect("zstd");
-        let mut e = Self { w, h, cfg, hist: VecDeque::new(), own: Vec::new(), rgb: Vec::new(), scratch: Vec::new(), zs, pool: Pool::default(), now_ms: 0, last_move_ms: None, since_ms: None, depth: 0, tag_depth: 0, canvas: Canvas::default(), epoch: 0, pending_drops: Vec::new() };
+        let mut e = Self { w, h, cfg, hist: VecDeque::new(), own: Vec::new(), rgb: Vec::new(), scratch: Vec::new(), zs, pool: Pool::default(), now_ms: 0, last_move_ms: None, since_ms: None, depth: 0, tag_depth: 0, canvas: Canvas::default(), epoch: 0, pending_drops: Vec::new(), bounds: cell_bounds(w), moving: false };
         e.reset();
         e
     }
@@ -444,11 +473,12 @@ impl Encoder {
         self.canvas = Canvas::default();
         self.pending_drops.clear();
         self.last_move_ms = None;
+        self.moving = false;
         self.since_ms = None;
         let f = vec![BLACK; self.w * self.h];
-        let (full, rows) = hash_rows(&f, self.w);
+        let (full, rows, cells) = hash_rows(&f, self.w, &self.bounds);
         self.own = vec![layer::NONE; self.w * self.h];
-        self.hist.push_back(Entry { o: 0, hash: fold_rows(full.iter().copied()), px: f, full, rows });
+        self.hist.push_back(Entry { o: 0, hash: fold_rows(full.iter().copied()), px: f, full, rows, cells });
     }
 
     /// 给编码器一个单调时钟（毫秒），用来判断「一次新的滚动开始」（`Config::retain_gap_ms`）。不调用 = 时钟恒为 0。
@@ -495,6 +525,13 @@ impl Encoder {
             p("min_votes", "位移最低票数", "滚动", c.min_votes as f64, 4.0, 200.0, 1.0),
             p("min_seg", "COPY 最短行数", "滚动", c.min_seg as f64, 2.0, 128.0, 1.0),
             p("edge_copy", "边缘带（滚动条）小矩形 COPY", "滚动", c.edge_copy as u8 as f64, 0.0, 1.0, 1.0),
+            p("cell_copy", "列格匹配（行×列格，0=整行）", "滚动", c.cell_copy as u8 as f64, 0.0, 1.0, 1.0),
+            p("cell_min_seg", "列格 COPY 最短行数", "滚动", c.cell_min_seg as f64, 2.0, 128.0, 1.0),
+            p("block_copy", "残差矩形横向位移 COPY（跑马灯）", "滚动", c.block_copy as u8 as f64, 0.0, 1.0, 1.0),
+            p("delta_lit", "字面量增量编码", "编码", c.delta_lit as u8 as f64, 0.0, 1.0, 1.0),
+            p("approx_milli", "近似列格 COPY：相同像素千分比（0=关）", "滚动", c.approx_milli as f64, 0.0, 1000.0, 10.0),
+            p("cell_vote", "整行投票无果时逐格投票（贵）", "滚动", c.cell_vote as u8 as f64, 0.0, 1.0, 1.0),
+            p("lit_try_both", "图片类字面量：两种编码取小", "编码", c.lit_try_both as u8 as f64, 0.0, 1.0, 1.0),
             p("zstd_level", "字面量 zstd 级别", "编码", c.zstd_level as f64, 1.0, 19.0, 1.0),
         ]
     }
@@ -518,6 +555,13 @@ impl Encoder {
             "min_votes" => c.min_votes = v as u32,
             "min_seg" => c.min_seg = v as usize,
             "edge_copy" => c.edge_copy = v >= 0.5,
+            "cell_copy" => c.cell_copy = v >= 0.5,
+            "cell_min_seg" => c.cell_min_seg = v as usize,
+            "block_copy" => c.block_copy = v >= 0.5,
+            "delta_lit" => c.delta_lit = v >= 0.5,
+            "approx_milli" => c.approx_milli = v as u32,
+            "cell_vote" => c.cell_vote = v >= 0.5,
+            "lit_try_both" => c.lit_try_both = v >= 0.5,
             "zstd_level" => {
                 c.zstd_level = v as i32;
                 self.zs = zstd::bulk::Compressor::new(c.zstd_level).expect("zstd");
@@ -554,14 +598,14 @@ impl Encoder {
     /// 全层打开时：操作流执行后 A 的画面 == cur（0px）。有层被关时：A 的画面 = 只执行开着的层的操作之后的结果，
     /// 镜像（历史环队尾）记的是这个真实结果，不是 cur；差异留在 `pending`，层重新打开后补齐。
     pub fn encode(&mut self, cur: Vec<u32>) -> (Option<Encoded>, Option<Vec<u32>>) {
-        let Self { w, h, cfg, hist, own, rgb, scratch, zs, pool, now_ms, last_move_ms, since_ms, depth, tag_depth, canvas, epoch, pending_drops } = self;
+        let Self { w, h, cfg, hist, own, rgb, scratch, zs, pool, now_ms, last_move_ms, since_ms, depth, tag_depth, canvas, epoch, pending_drops, bounds, moving } = self;
         let (w, h) = (*w, *h);
         assert_eq!(cur.len(), w * h, "帧尺寸不符");
         let t_start = std::time::Instant::now();
         let prev_e = hist.back().unwrap();
         let prev = &prev_e.px;
         // 一遍：与上一帧逐行比较，不同的行顺手算行哈希；整帧哈希由行哈希折叠，不再单独读一遍画面
-        let Scan { mut dirty, nd, full: cur_full, rows: cur_rows } = scan(prev_e, &cur, w, h);
+        let Scan { mut dirty, nd, full: cur_full, rows: cur_rows, cells: cur_cells } = scan(prev_e, &cur, w, h, bounds);
         if nd == 0 {
             return (None, Some(cur));
         }
@@ -585,7 +629,7 @@ impl Encoder {
                     *since_ms = Some(*now_ms); // 整帧引用 = 换页
                     canvas.o = e.o;
                     canvas.lost = false;
-                    return commit(hist, cfg.hist, canvas.o, *epoch, cur, hash, cur_full, cur_rows, ops, stat);
+                    return commit(hist, cfg.hist, canvas.o, *epoch, cur, hash, cur_full, cur_rows, cur_cells, ops, stat);
                 }
             }
         }
@@ -603,26 +647,67 @@ impl Encoder {
         // 主位移（得票最多的那个）与它所在的滚动区域 [lo, hi)（源行与目标行的并集）：滚动画布只跟这一个
         let mut primary: Option<(i32, usize, usize)> = None;
         let mut o_prev = canvas.o;
+        let mut cpatch = Patch::default();
         if cfg.motion && nd >= 48 {
             let t_find = std::time::Instant::now();
-            let found = find_motion(&prev_e.rows, &cur_rows, &cur, w, h, &dirty, cfg.shift_rounds, cfg.min_votes, cfg.min_seg);
+            let found = if cfg.cell_copy {
+                find_motion_cells(&prev_e.rows, &cur_rows, &prev_e.cells, &cur_cells, bounds, prev, &cur, w, h, &dirty, cfg.shift_rounds, cfg.min_votes, cfg.cell_min_seg, cfg.approx_milli, cfg.cell_vote && *moving)
+            } else {
+                find_motion(&prev_e.rows, &cur_rows, &cur, w, h, &dirty, cfg.shift_rounds, cfg.min_votes, cfg.min_seg)
+            };
             stat.us_find = t_find.elapsed().as_micros() as u32;
             if !found.is_empty() {
                 let mut m = src.clone();
-                for &(_, [sx, sy, dx, dy, cw, ch]) in &found {
-                    debug_assert!(sx == 0 && dx == 0 && cw == w, "COPY 是整行");
+                // 每行被搬了哪些列格、从哪一行搬：整行都从同一个源行搬 → 只记 src 映射（不物化）；
+                // 只搬了一部分列 / 来自不同源行的行：整行 = 上一帧同一行，再把搬来的列覆盖上去（`part`）
+                let full_mask: u32 = (1u32 << (bounds.len() - 1)) - 1;
+                let mut cov: HashMap<usize, (usize, u32)> = HashMap::new();
+                let mut mixed: std::collections::HashSet<usize> = std::collections::HashSet::new();
+                for &(_, [sx, sy, dx, _dy, cw, ch]) in &found {
+                    let dy = _dy;
+                    let mask = (0..bounds.len() - 1).filter(|&c| bounds[c] >= dx && bounds[c + 1] <= dx + cw).fold(0u32, |m, c| m | 1 << c);
+                    let _ = sx;
                     for r in 0..ch {
-                        m[dy + r] = sy + r;
+                        let e = cov.entry(dy + r).or_insert((sy + r, 0));
+                        if e.0 != sy + r || (cw != w && mask == 0) {
+                            mixed.insert(dy + r);
+                        }
+                        e.1 |= mask;
                     }
+                }
+                let mut part: HashMap<usize, Vec<u32>> = HashMap::new();
+                for &(_, [sx, sy, dx, dy, cw, ch]) in &found {
+                    for r in 0..ch {
+                        let row = dy + r;
+                        let (src_row, mask) = cov[&row];
+                        if cw == w || (!mixed.contains(&row) && mask == full_mask) {
+                            m[row] = src_row;
+                        } else {
+                            part.entry(row).or_insert_with(|| prev[row * w..(row + 1) * w].to_vec())[dx..dx + cw].copy_from_slice(&prev[(sy + r) * w + sx..][..cw]);
+                        }
+                    }
+                }
+                // 部分搬运的行不能再有整行映射
+                for r in part.keys() {
+                    m[*r] = *r;
+                }
+                let mut keys: Vec<usize> = part.keys().copied().collect();
+                keys.sort_unstable();
+                let mut cp = Patch::default();
+                for (i, k) in keys.iter().enumerate() {
+                    cp.px.extend_from_slice(&part[k]);
+                    cp.idx.insert(*k, i);
                 }
                 // 只有 COPY 目标行的内容变了，其余行 src[r]==r，脏不脏同上一步
                 let (mut d2, mut n2) = (dirty.clone(), nd);
-                for (_, c) in &found {
-                    for r in c[3]..c[3] + c[5] {
-                        let ne = prev[m[r] * w..(m[r] + 1) * w] != cur[r * w..(r + 1) * w];
-                        n2 = n2 - d2[r] as u32 + ne as u32;
-                        d2[r] = ne;
-                    }
+                let mut touched: Vec<usize> = found.iter().flat_map(|(_, c)| c[3]..c[3] + c[5]).collect();
+                touched.sort_unstable();
+                touched.dedup();
+                for r in touched {
+                    let b = cp.row(r, w).unwrap_or(&prev[m[r] * w..(m[r] + 1) * w]);
+                    let ne = b != &cur[r * w..(r + 1) * w];
+                    n2 = n2 - d2[r] as u32 + ne as u32;
+                    d2[r] = ne;
                 }
                 if (n2 as usize) * 5 < (nd as usize) * 4 {
                     let before = ops.len();
@@ -645,6 +730,7 @@ impl Encoder {
                     stat.rows_resid = n2;
                     dirty = d2;
                     src = m;
+                    cpatch = cp;
                     let sp = found[0].0;
                     let (lo, hi) = found.iter().filter(|f| f.0 == sp).fold((h, 0), |(lo, hi), (_, c)| (lo.min(c[1]).min(c[3]), hi.max(c[1] + c[5]).max(c[3] + c[5])));
                     primary = Some((sp, lo, hi));
@@ -682,7 +768,7 @@ impl Encoder {
         // 2c. 边缘带（滚动条滑块等）自己的竖直平移：滑块不跟内容走，行 COPY 之后它还是旧位置
         let mut patch = Patch::default();
         if cfg.edge_copy {
-            let base = Base { patch: &patch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w };
+            let base = Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w };
             let (cps, p) = edge_moves(&base, prev, &cur, w, h, &mut dirty);
             let before = ops.len();
             for c in &cps {
@@ -698,14 +784,46 @@ impl Encoder {
             stat.bytes[layer::COPY as usize] += (ops.len() - before) as u32;
             patch = p;
         }
+        // 2d. 残差矩形的横向整体平移（跑马灯）：找 dx 让矩形里一段列 == 上一帧的列 - dx，用小矩形 COPY 搬
+        if cfg.block_copy {
+            let base = Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w };
+            let rl = rects(&base, &cur, w, h, &dirty);
+            let (cps, rows) = block_moves(&base, prev, &cur, w, &rl);
+            if !cps.is_empty() {
+                let before = ops.len();
+                for c in &cps {
+                    ops.push(op::COPY);
+                    for &v in c {
+                        put_varint(&mut ops, v as u32);
+                    }
+                    for r in 0..c[5] {
+                        own[(c[3] + r) * w + c[2]..][..c[4]].fill(layer::COPY);
+                    }
+                    stat.block_copy_px += (c[4] * c[5]) as u64;
+                }
+                stat.bytes[layer::COPY as usize] += (ops.len() - before) as u32;
+                let mut merged = Patch::default();
+                let mut ks: Vec<usize> = rows.keys().copied().chain(patch.idx.keys().copied()).collect();
+                ks.sort_unstable();
+                ks.dedup();
+                for (i, k) in ks.into_iter().enumerate() {
+                    let row: &[u32] = rows.get(&k).map(|v| &v[..]).or_else(|| patch.row(k, w)).unwrap();
+                    dirty[k] = row != &cur[k * w..(k + 1) * w];
+                    merged.px.extend_from_slice(row);
+                    merged.idx.insert(k, i);
+                }
+                patch = merged;
+            }
+        }
         stat.us_motion = t_motion.elapsed().as_micros() as u32;
         let t_resid = std::time::Instant::now();
 
 
         // 3. 残差：脏矩形 → FILL / LIT(zstd)
-        let rect_list = rects(&Base { patch: &patch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w }, &cur, w, h, &dirty);
+        let rect_list = rects(&Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w }, &cur, w, h, &dirty);
         // 滚动条滑块之类：矩形里每一行都是单一颜色、颜色只变几次，拆成几条纯色矩形（FILL 十几字节，比 zstd 字面量省）
         let rect_list: Vec<[usize; 4]> = rect_list.into_iter().flat_map(|r| split_uniform_rows(&cur, w, r)).collect();
+        let lit_base = Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w };
         for [x, y, rw, rh] in rect_list {
             let first = cur[y * w + x];
             let solid = (y..y + rh).all(|r| cur[r * w + x..][..rw].iter().all(|&p| p == first));
@@ -730,9 +848,40 @@ impl Encoder {
                 let (codec_id, z): (u8, Vec<u8>) = if kind == layer::LIT_IMG && cfg.xform {
                     scratch.resize(rw * rh * 3, 0);
                     crate::xform::forward(rgb.as_slice(), &mut *scratch, rw, rh);
-                    (op::LIT_ZSTD_XFORM, zs.compress(&*scratch).expect("zstd 压缩"))
+                    let zx = zs.compress(&*scratch).expect("zstd 压缩");
+                    if cfg.lit_try_both {
+                        // 「像图片」只是颜色数的启发式（渐变底上的抗锯齿文字也会中）：两种都压，取小的
+                        let zp = zs.compress(&*rgb).expect("zstd 压缩");
+                        if zp.len() < zx.len() { (op::LIT_ZSTD, zp) } else { (op::LIT_ZSTD_XFORM, zx) }
+                    } else {
+                        (op::LIT_ZSTD_XFORM, zx)
+                    }
                 } else {
                     (op::LIT_ZSTD, zs.compress(&*rgb).expect("zstd 压缩"))
+                };
+                let (codec_id, z) = if cfg.delta_lit && rw * rh >= 64 {
+                    scratch.resize(rw * rh * 3, 0);
+                    let mut zeros = 0usize;
+                    for r in 0..rh {
+                        let b = &lit_base.row(y + r)[x..x + rw];
+                        for (i, (&c, &bp)) in cur[(y + r) * w + x..][..rw].iter().zip(b).enumerate() {
+                            let (c, bp) = (rgb_of(c), rgb_of(bp));
+                            for k in 0..3 {
+                                let d = c[k].wrapping_sub(bp[k]);
+                                zeros += (d == 0) as usize;
+                                scratch[(r * rw + i) * 3 + k] = d;
+                            }
+                        }
+                    }
+                    // 一半以上是 0 才值得试
+                    if zeros * 2 >= rw * rh * 3 {
+                        let zd = zs.compress(&*scratch).expect("zstd 压缩");
+                        if zd.len() < z.len() { (op::LIT_ZSTD_DELTA, zd) } else { (codec_id, z) }
+                    } else {
+                        (codec_id, z)
+                    }
+                } else {
+                    (codec_id, z)
                 };
                 ops.push(op::LIT);
                 for v in [x, y, rw, rh, z.len() + 1] {
@@ -792,11 +941,12 @@ impl Encoder {
             retain_rows(pool, prev_e, 0, h, &mut ops, &mut stat, cfg.pool_bytes, w, *tag_depth, *depth);
         }
         stat.us_resid = t_resid.elapsed().as_micros() as u32;
+        *moving = stat.copies > 0;
         let big = stat.copies > 0 || page_rows * 2 >= h;
         if big {
             *since_ms = Some(*now_ms);
         }
-        commit(hist, cfg.hist, canvas.o, *epoch, cur, hash, cur_full, cur_rows, ops, stat)
+        commit(hist, cfg.hist, canvas.o, *epoch, cur, hash, cur_full, cur_rows, cur_cells, ops, stat)
     }
 
     /// 长截图：最近一次滚动的区域里，画布见过的全部内容（含当前屏幕）。没滚动过返回 None。
@@ -942,8 +1092,8 @@ fn image_like(cur: &[u32], w: usize, [x, y, rw, rh]: [usize; 4]) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn commit(hist: &mut VecDeque<Entry>, histn: usize, o: i64, epoch: u32, px: Vec<u32>, hash: u64, full: Vec<u64>, rows: Vec<u64>, ops: Vec<u8>, stat: FrameStat) -> (Option<Encoded>, Option<Vec<u32>>) {
-    hist.push_back(Entry { o, hash, px, full, rows });
+fn commit(hist: &mut VecDeque<Entry>, histn: usize, o: i64, epoch: u32, px: Vec<u32>, hash: u64, full: Vec<u64>, rows: Vec<u64>, cells: Vec<u64>, ops: Vec<u8>, stat: FrameStat) -> (Option<Encoded>, Option<Vec<u32>>) {
+    hist.push_back(Entry { o, hash, px, full, rows, cells });
     let recycled = if hist.len() > histn.max(2) { hist.pop_front().map(|e| e.px) } else { None };
     (Some(Encoded { ops, hash, stat, origin: o, epoch }), recycled)
 }
@@ -1035,6 +1185,77 @@ fn edge_moves(base: &Base, prev: &[u32], cur: &[u32], w: usize, h: usize, dirty:
         patch.idx.insert(k, i);
     }
     (copies, patch)
+}
+
+/// 残差矩形（`rects` 给的）里的横向整体平移：对每个矩形找 dx（|dx| ≤ 24），让一段连续的列 == 上一帧同一行段平移 dx 之后的列
+///（逐像素验证），用小矩形 COPY 搬。返回 (COPY 列表, 改过的整行：行号 → 搬完后的整行)。COPY 读上一帧，所以按 `prev` 验证。
+fn block_moves(base: &Base, prev: &[u32], cur: &[u32], w: usize, rl: &[[usize; 4]]) -> (Vec<Copy>, HashMap<usize, Vec<u32>>) {
+    const MAXDX: i64 = 24;
+    const MIN_RUN: usize = 12;
+    const MIN_H: usize = 8;
+    const P: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut copies = Vec::new();
+    let mut patched: HashMap<usize, Vec<u32>> = HashMap::new();
+    fn colhash<'a>(f: impl Fn(usize) -> &'a [u32], y: usize, rh: usize, c: usize) -> u64 {
+        let mut hv = 0u64;
+        for r in y..y + rh {
+            hv = (hv.rotate_left(7) ^ f(r)[c] as u64).wrapping_mul(P);
+        }
+        hv
+    }
+    for &[x, y, rw, rh] in rl {
+        if rh < MIN_H || rw < MIN_RUN {
+            continue;
+        }
+        let lo = x.saturating_sub(MAXDX as usize);
+        let hi = (x + rw + MAXDX as usize).min(w);
+        let prow = |r: usize| &prev[r * w..(r + 1) * w];
+        let crow = |r: usize| &cur[r * w..(r + 1) * w];
+        let hp: Vec<u64> = (lo..hi).map(|c| colhash(prow, y, rh, c)).collect();
+        let hc: Vec<u64> = (x..x + rw).map(|c| colhash(crow, y, rh, c)).collect();
+        let brow = |r: usize| base.row(r);
+        let hb: Vec<u64> = (x..x + rw).map(|c| colhash(brow, y, rh, c)).collect();
+        let mut best: Option<(usize, i64)> = None;
+        for dx in (-MAXDX..=MAXDX).filter(|&d| d != 0) {
+            let n = (0..rw).filter(|&i| {
+                let sc = (x + i) as i64 - dx;
+                sc >= lo as i64 && sc < hi as i64 && hp[(sc - lo as i64) as usize] == hc[i] && hb[i] != hc[i]
+            }).count();
+            if best.is_none_or(|(bn, bd)| n > bn || (n == bn && dx.abs() < bd.abs())) {
+                best = Some((n, dx));
+            }
+        }
+        let Some((n, dx)) = best else { continue };
+        if n < MIN_RUN {
+            continue;
+        }
+        let ok = |i: usize| {
+            let (c, sc) = (x + i, (x + i) as i64 - dx);
+            sc >= lo as i64 && sc < hi as i64 && hp[(sc - lo as i64) as usize] == hc[i] && (y..y + rh).all(|r| prev[r * w + sc as usize] == cur[r * w + c])
+        };
+        let mut i = 0;
+        while i < rw {
+            if !ok(i) {
+                i += 1;
+                continue;
+            }
+            let a = i;
+            while i < rw && ok(i) {
+                i += 1;
+            }
+            let useful = (a..i).filter(|&k| hb[k] != hc[k]).count();
+            if i - a < MIN_RUN || useful < 8 {
+                continue;
+            }
+            let (c0, sc0) = (x + a, ((x + a) as i64 - dx) as usize);
+            copies.push([sc0, y, c0, y, i - a, rh]);
+            for r in y..y + rh {
+                let row = patched.entry(r).or_insert_with(|| base.row(r).to_vec());
+                row[c0..c0 + i - a].copy_from_slice(&prev[r * w + sc0..][..i - a]);
+            }
+        }
+    }
+    (copies, patched)
 }
 
 /// 矩形里每一行都是单一颜色，且整块只有 ≤ 3 段颜色连续的行：拆成这几段（每段是纯色矩形）。否则原样返回。
@@ -1201,6 +1422,203 @@ fn find_motion(hp: &[u64], hc: &[u64], cur: &[u32], w: usize, h: usize, dirty: &
     out
 }
 
+/// 列格版位移投票 + COPY：单元是「行 × 列格」。投票：脏行里每个非平凡格在上一帧找同哈希的格，行对每个候选位移最多投一票（票数仍是行数，
+/// `min_votes` 的含义不变）；认下位移后每个列格各自找连续匹配的行段（该格本身变了的行数 ≥ 8、段长 ≥ `min_seg`），
+/// 相邻列格行段完全相同的并成一个宽 COPY。认下的 (行, 格) 不参加下一轮。猜错只是不命中：矩形仍按像素验证（见 encode 里的残差）。
+#[allow(clippy::too_many_arguments)]
+fn find_motion_cells(rp: &[u64], rc: &[u64], hp: &[u64], hc: &[u64], bounds: &[usize], prev: &[u32], cur: &[u32], w: usize, h: usize, dirty: &[bool], rounds: usize, min_votes: u32, min_seg: usize, approx_milli: u32, cell_vote: bool) -> Vec<(i32, Copy)> {
+    const WAYS: usize = 6;
+    let nc = bounds.len() - 1;
+    let (blo, bhi) = band(w);
+    // 先用整行（中间带）哈希投票找位移：便宜（一张表），大多数滚动列表里总有些行整行对得上。整行票数不够才退回逐格投票（贵：每格一张表）。
+    let mut rwhere: HashMap<u64, ([u32; WAYS], u8)> = HashMap::with_capacity(h);
+    for (r, &hv) in rp.iter().enumerate() {
+        let e = rwhere.entry(hv).or_insert(([0; WAYS], 0));
+        if (e.1 as usize) < WAYS {
+            e.0[e.1 as usize] = r as u32;
+            e.1 += 1;
+        }
+    }
+    let rvoters: Vec<usize> = (0..h).filter(|&r| dirty[r] && !plain(&cur[r * w + blo..r * w + bhi])).collect();
+    let mut where_: Vec<HashMap<u64, ([u32; WAYS], u8)>> = Vec::new();
+    let mut voter: Vec<u32> = Vec::new();
+    let mut claimed: Vec<u32> = vec![0; h];
+    let full_mask: u32 = (1u32 << nc) - 1;
+    let mut out: Vec<(i32, Copy)> = Vec::new();
+    let mut ss: Vec<i32> = Vec::new();
+    for _ in 0..rounds.max(1) {
+        let mut votes: HashMap<i32, u32> = HashMap::new();
+        for &r in rvoters.iter().filter(|&&r| claimed[r] != full_mask) {
+            if let Some((rs, n)) = rwhere.get(&rc[r]) {
+                for &r0 in &rs[..*n as usize] {
+                    let s = r as i32 - r0 as i32;
+                    if s != 0 && (s.unsigned_abs() as usize) < h {
+                        *votes.entry(s).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let mut best = votes.iter().filter(|&(s, _)| !out.iter().any(|o| o.0 == *s)).max_by_key(|&(&s, &v)| (v, std::cmp::Reverse(s.unsigned_abs()))).map(|(&s, &v)| (s, v));
+        // （可投票的脏行都不到 min_votes 行就不必试了：逐格索引是整个位移检测里最贵的一块）
+        if best.is_none_or(|(_, v)| v < min_votes) && cell_vote && dirty.iter().filter(|&&d| d).count() >= min_votes as usize {
+            // 逐格投票（懒建索引）：每行每个非平凡格在上一帧找同哈希的格，行对每个候选位移最多投一票
+            if where_.is_empty() {
+                where_ = (0..nc).map(|_| HashMap::with_capacity(h)).collect();
+                for r in 0..h {
+                    for c in 0..nc {
+                        let e = where_[c].entry(hp[r * nc + c]).or_insert(([0; WAYS], 0));
+                        if (e.1 as usize) < WAYS {
+                            e.0[e.1 as usize] = r as u32;
+                            e.1 += 1;
+                        }
+                    }
+                }
+                voter = vec![0; h];
+                for r in (0..h).filter(|&r| dirty[r]) {
+                    for c in 0..nc {
+                        let cw = bounds[c + 1] - bounds[c];
+                        // 格很窄时（小屏）降低「非平凡」的门槛：至少 2 次颜色变化
+                        if hp[r * nc + c] != hc[r * nc + c] && !plain_n(&cur[r * w + bounds[c]..r * w + bounds[c + 1]], (cw / 6).clamp(2, 8)) {
+                            voter[r] |= 1 << c;
+                        }
+                    }
+                }
+            }
+            votes.clear();
+            for r in (0..h).filter(|&r| voter[r] & !claimed[r] != 0) {
+                ss.clear();
+                for c in (0..nc).filter(|&c| (voter[r] & !claimed[r]) >> c & 1 != 0) {
+                    if let Some((rs, n)) = where_[c].get(&hc[r * nc + c]) {
+                        for &r0 in &rs[..*n as usize] {
+                            let s = r as i32 - r0 as i32;
+                            if s != 0 && (s.unsigned_abs() as usize) < h {
+                                ss.push(s);
+                            }
+                        }
+                    }
+                }
+                ss.sort_unstable();
+                ss.dedup();
+                for &s in &ss {
+                    *votes.entry(s).or_default() += 1;
+                }
+            }
+            best = votes.iter().filter(|&(s, _)| !out.iter().any(|o| o.0 == *s)).max_by_key(|&(&s, &v)| (v, std::cmp::Reverse(s.unsigned_abs()))).map(|(&s, &v)| (s, v));
+        }
+        let Some((s, v)) = best else { break };
+        if v < min_votes {
+            break;
+        }
+        // 每格的连续匹配行段 (格, 起, 止)
+        let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+        // 本格没怎么变（< 8 行变了）但整段也能平移对上的行段：自己不值得发 COPY，但能把两侧的 COPY 连成一个整宽矩形
+        let mut free: Vec<(usize, usize, usize)> = Vec::new();
+        for c in 0..nc {
+            let matches = |r: usize| {
+                let r0 = r as i32 - s;
+                claimed[r] >> c & 1 == 0 && r0 >= 0 && (r0 as usize) < h && hp[r0 as usize * nc + c] == hc[r * nc + c]
+            };
+            let mut r = 0;
+            while r < h {
+                if !matches(r) {
+                    r += 1;
+                    continue;
+                }
+                let a = r;
+                while r < h && matches(r) {
+                    r += 1;
+                }
+                if r - a >= min_seg {
+                    if (a..r).filter(|&k| hp[k * nc + c] != hc[k * nc + c]).count() >= 8 {
+                        runs.push((c, a, r));
+                    } else {
+                        free.push((c, a, r));
+                    }
+                }
+            }
+        }
+        // 近似段：整格对不上，但相同像素占比够高、而且明显比「不动」更像平移后的画面（图标 / 头像平移后抗锯齿差 ±1）。
+        // 搬过去之后差异由增量字面量补；猜错只是多一个没用的 COPY（残差照常按像素验证）。
+        if approx_milli > 0 {
+            let mut exact = vec![0u32; h];
+            for &(c, a, b) in &runs {
+                for r in a..b {
+                    exact[r] |= 1 << c;
+                }
+            }
+            for c in 0..nc {
+                let (x0, x1) = (bounds[c], bounds[c + 1]);
+                let n = (x1 - x0) as u32;
+                let near = |r: usize| {
+                    let r0 = r as i32 - s;
+                    if claimed[r] >> c & 1 != 0 || exact[r] >> c & 1 != 0 || r0 < 0 || r0 as usize >= h || hp[r0 as usize * nc + c] == hc[r * nc + c] {
+                        return false;
+                    }
+                    let (cr, pr, zr) = (&cur[r * w + x0..r * w + x1], &prev[r0 as usize * w + x0..r0 as usize * w + x1], &prev[r * w + x0..r * w + x1]);
+                    let es = cr.iter().zip(pr).filter(|(a, b)| a == b).count() as u32;
+                    let e0 = cr.iter().zip(zr).filter(|(a, b)| a == b).count() as u32;
+                    es * 1000 >= n * approx_milli && es > e0 + n / 8
+                };
+                let mut r = 0;
+                while r < h {
+                    if !near(r) {
+                        r += 1;
+                        continue;
+                    }
+                    let a = r;
+                    while r < h && near(r) {
+                        r += 1;
+                    }
+                    if r - a >= min_seg && !plain(&cur[a * w + x0..a * w + x1]) {
+                        runs.push((c, a, r));
+                    }
+                }
+            }
+        }
+        if runs.is_empty() {
+            break;
+        }
+        // 与真实 COPY 行段完全相同、且紧挨着的「空闲」行段并进来（反复，直到没有新的）
+        loop {
+            let n = runs.len();
+            let mut i = 0;
+            while i < free.len() {
+                let (c, a, b) = free[i];
+                if runs.iter().any(|&(c2, a2, b2)| (a2, b2) == (a, b) && (c2 + 1 == c || c2 == c + 1)) {
+                    runs.push(free.swap_remove(i));
+                } else {
+                    i += 1;
+                }
+            }
+            if runs.len() == n {
+                break;
+            }
+        }
+        // 相邻列格行段相同 → 合并成一个宽矩形
+        runs.sort_by_key(|&(c, a, b)| (a, b, c));
+        let n0 = out.len();
+        let mut i = 0;
+        while i < runs.len() {
+            let (c0, a, b) = runs[i];
+            let mut c1 = c0 + 1;
+            i += 1;
+            while i < runs.len() && runs[i] == (c1, a, b) {
+                c1 += 1;
+                i += 1;
+            }
+            let (x0, x1) = (bounds[c0], bounds[c1]);
+            out.push((s, [x0, (a as i32 - s) as usize, x0, a, x1 - x0, b - a]));
+            for r in a..b {
+                for c in c0..c1 {
+                    claimed[r] |= 1 << c;
+                }
+            }
+        }
+        debug_assert!(out.len() > n0);
+    }
+    out
+}
+
 /// 滚动区域 [lo, hi) 里的脏行，按画布坐标（`cy = 屏幕行 + o`）在池里找行哈希相等的整行段：长度 ≥ `min_rows`、同一条带内行号连续。
 /// 返回 (条带 id, 条带起始行, 行数, 目标起始行)。只是候选：贴上去之后照常按像素验证。
 #[allow(clippy::too_many_arguments)]
@@ -1275,7 +1693,12 @@ const POOL_MIN_VOTES: u32 = 12;
 
 /// 几乎纯色的行：会匹配到任意位置，不拿来投票。
 fn plain(row: &[u32]) -> bool {
-    row.windows(2).filter(|p| p[0] != p[1]).take(8).count() < 8
+    plain_n(row, 8)
+}
+
+/// 颜色变化少于 `n` 次。
+fn plain_n(row: &[u32], n: usize) -> bool {
+    row.windows(2).filter(|p| p[0] != p[1]).take(n).count() < n
 }
 
 /// 在池里找「当前画面残差行」的整行段：按（条带, 偏移）对非平凡脏行投票，取票多的几个，

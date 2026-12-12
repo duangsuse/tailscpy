@@ -17,6 +17,9 @@ pub mod op {
     pub const LIT_ZSTD: u8 = 1;
     /// zstd + 可逆变换（通道去相关 + 行差分，见 `xform`）：照片类矩形省三成，文字类变差，所以只对图片矩形用。
     pub const LIT_ZSTD_XFORM: u8 = 2;
+    /// zstd 压缩「目标 − 此刻帧缓冲」（逐通道模 256 的差）：这个矩形在本帧前面的操作（COPY / 贴池）做完后已经**几乎**对上，只差零星像素
+    /// （平移后的抗锯齿 ±1、渐隐边、闪烁光标）时，差分几乎全 0。解码器要按操作流顺序执行，矩形不得与别的字面量重叠（编码器保证）。
+    pub const LIT_ZSTD_DELTA: u8 = 3;
 }
 
 #[derive(Debug, PartialEq)]

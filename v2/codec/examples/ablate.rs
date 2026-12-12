@@ -167,6 +167,7 @@ fn run_all(frames: &[Frames], cases: &[(String, (bool, usize, bool, bool, i32))]
 
 /// 显式列出所有字段（Config 没有 Clone，就不靠 `..base`）。
 fn cfg(motion: bool, pool_bytes: usize, canvas: bool, edge_copy: bool, zstd_level: i32) -> Config {
+    let s3 = std::env::var_os("HJ_S3").is_some();
     Config {
         hist: 4,
         zstd_level,
@@ -181,6 +182,13 @@ fn cfg(motion: bool, pool_bytes: usize, canvas: bool, edge_copy: bool, zstd_leve
         min_seg: 16,
         edge_copy,
         xform: true,
+        // S3 之前的行为（与 S0 / S1 基线逐位一致）；`HJ_S3=1` 打开 S3 的全部机制（delta_lit 除外：语料没有对应的客户端能力问题，一并打开）
+        cell_copy: s3,
+        cell_min_seg: 8,
+        lit_try_both: s3,
+        block_copy: s3,
+        delta_lit: s3,
+        approx_milli: 0,
     }
 }
 

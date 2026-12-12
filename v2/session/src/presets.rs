@@ -27,9 +27,9 @@ pub fn preset_for(pkg: &str) -> Vec<(String, f64)> {
     PRESETS.iter().find(|(p, _)| *p == pkg).map(|(_, kv)| kv.iter().map(|(k, v)| (k.to_string(), *v)).collect()).unwrap_or_default()
 }
 
-/// 编码器的会话级默认配置（生产与评测同一处）。`xform` = 客户端支持图片类字面量的可逆变换。
-pub fn base_config(hist: usize, zstd_level: i32, xform: bool) -> Config {
-    Config { hist, zstd_level, xform, ..Default::default() }
+/// 编码器的会话级默认配置（生产与评测同一处）。`xform` = 客户端支持图片类字面量的可逆变换，`delta` = 客户端支持增量字面量。
+pub fn base_config(hist: usize, zstd_level: i32, xform: bool, delta: bool) -> Config {
+    Config { hist, zstd_level, xform, delta_lit: delta, ..Default::default() }
 }
 
 /// 套上 App 预设（评测用；host 的编码线程走 `Tune`，顺序：预设 → 全局覆盖 → 分 App 覆盖）。

@@ -349,7 +349,7 @@ fn decoder_trace_lists_op_rects() {
     assert!(!d.ops_trace().is_empty() && d.ops_trace().iter().all(|r| r[0] != 1));
     rt(&mut e, &mut d, screen(1040)).unwrap();
     let t = d.ops_trace();
-    assert!(t.iter().any(|r| r[0] == hj_codec::layer::COPY as u32 && r[3] as usize == W), "滚动帧要有整行宽的 COPY 矩形: {t:?}");
+    assert!(t.iter().any(|r| r[0] == hj_codec::layer::COPY as u32 && r[3] as usize >= W - 80), "滚动帧要有（几乎）整行宽的 COPY 矩形（列格版：右缘滚动条那一格可能单独处理）: {t:?}");
     assert!(t.iter().all(|r| (r[1] + r[3]) as usize <= W && (r[2] + r[4]) as usize <= H));
     assert!(rt(&mut e, &mut d, screen(1040)).is_none());
     d.apply(&[]).unwrap();

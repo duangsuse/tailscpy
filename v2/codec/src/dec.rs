@@ -301,7 +301,7 @@ impl Decoder {
                     }
                     match payload.first() {
                         Some(&op::LIT_ZSTD) => {}
-                        Some(&op::LIT_ZSTD_XFORM) => {}
+                        Some(&op::LIT_ZSTD_XFORM) | Some(&op::LIT_ZSTD_DELTA) => {}
                         Some(&c) => return Err(DecodeError::Lit(format!("不支持的字面量编码 {c}"))),
                         None => return Err(DecodeError::Truncated),
                     }
@@ -314,10 +314,16 @@ impl Decoder {
                     if payload[0] == op::LIT_ZSTD_XFORM {
                         crate::xform::inverse(&mut self.rgb, lw, lh);
                     }
+                    let delta = payload[0] == op::LIT_ZSTD_DELTA;
                     for r in 0..lh {
                         let src = &self.rgb[r * lw * 3..(r + 1) * lw * 3];
                         for (d, s) in cur[(y + r) * w + x..][..lw].iter_mut().zip(src.chunks_exact(3)) {
-                            *d = crate::pix(s[0], s[1], s[2]);
+                            *d = if delta {
+                                let [r0, g0, b0] = crate::rgb_of(*d);
+                                crate::pix(r0.wrapping_add(s[0]), g0.wrapping_add(s[1]), b0.wrapping_add(s[2]))
+                            } else {
+                                crate::pix(s[0], s[1], s[2])
+                            };
                         }
                         let row: Vec<u32> = cur[(y + r) * w..(y + r + 1) * w].to_vec();
                         self.map.set_literal(self.origin + y as i64 + r as i64, &row, self.origin);

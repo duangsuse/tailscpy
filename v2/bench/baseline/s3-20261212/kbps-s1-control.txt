@@ -1,0 +1,16 @@
+InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744       11.6s  avg   1806 Kbps  max1s  11754 Kbps
+InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731        5.9s  avg   2216 Kbps  max1s   4718 Kbps
+InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711        10.6s  avg   2121 Kbps  max1s  11005 Kbps
+InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651        11.6s  avg   6505 Kbps  max1s  22889 Kbps
+com.absinthe.libchecker/canvas/20261212-164852                10.2s  avg   1363 Kbps  max1s   3105 Kbps
+com.absinthe.libchecker/drag3s/20261212-164840                 5.2s  avg   1522 Kbps  max1s   2130 Kbps
+com.absinthe.libchecker/fling/20261212-164819                 14.1s  avg   1793 Kbps  max1s   2811 Kbps
+com.absinthe.libchecker/wheel/20261212-164804                  8.7s  avg   1304 Kbps  max1s   2862 Kbps
+com.android.settings/canvas/20261212-164619                   26.2s  avg   1289 Kbps  max1s   3299 Kbps
+com.android.settings/drag3s/20261212-164557                   17.1s  avg   1459 Kbps  max1s   3244 Kbps
+com.android.settings/fling/20261212-164533                    18.5s  avg   1407 Kbps  max1s   2821 Kbps
+com.android.settings/wheel/20261212-164506                    20.4s  avg   1338 Kbps  max1s   2890 Kbps
+de.szalkowski.activitylauncher/canvas/20261212-174111          9.3s  avg   6003 Kbps  max1s  13388 Kbps
+de.szalkowski.activitylauncher/drag3s/20261212-174042          4.7s  avg   5840 Kbps  max1s  11434 Kbps
+de.szalkowski.activitylauncher/fling/20261212-174053          11.2s  avg   5856 Kbps  max1s  11326 Kbps
+de.szalkowski.activitylauncher/wheel/20261212-174026           8.8s  avg   4000 Kbps  max1s   7581 Kbps

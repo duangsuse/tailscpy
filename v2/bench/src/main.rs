@@ -34,6 +34,7 @@ struct Res {
     fails: usize,
     hash: u64,
     enc_ms: Vec<f64>,
+    us: [u64; 5],
 }
 
 fn fnv(h: &mut u64, b: &[u8]) {
@@ -49,12 +50,42 @@ fn pct(v: &[u32], p: f64) -> u32 {
     s[((s.len() - 1) as f64 * p) as usize]
 }
 
+fn png(path: &str, w: usize, h: usize, rgb: &[u8]) {
+    use std::io::Write;
+    let mut raw = Vec::with_capacity((w * 3 + 1) * h);
+    for y in 0..h { raw.push(0); raw.extend_from_slice(&rgb[y * w * 3..(y + 1) * w * 3]); }
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    z.write_all(&raw).unwrap();
+    let z = z.finish().unwrap();
+    let mut o = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10];
+    let mut chunk = |t: &[u8; 4], d: &[u8]| {
+        o.extend_from_slice(&(d.len() as u32).to_be_bytes());
+        let mut c = flate2::Crc::new();
+        o.extend_from_slice(t); c.update(t);
+        o.extend_from_slice(d); c.update(d);
+        o.extend_from_slice(&c.sum().to_be_bytes());
+    };
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&(w as u32).to_be_bytes()); ihdr.extend_from_slice(&(h as u32).to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    chunk(b"IHDR", &ihdr); chunk(b"IDAT", &z); chunk(b"IEND", &[]);
+    std::fs::write(path, o).unwrap();
+}
+
 fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
     let pkg = tr.manifest["meta"]["pkg"].as_str().unwrap_or("").to_string();
     let mut r = Res { name: tr.name.clone(), pkg: pkg.clone(), w: tr.w, h: tr.h, hash: 0xcbf29ce484222325, ..Default::default() };
     // 与 host 编码线程同一份配置 / 预设（hj-session::presets）
-    let mut enc = Encoder::new(tr.w, tr.h, hj_session::presets::base_config(4, 3, true));
+    let mut cfg = hj_session::presets::base_config(4, 3, true, true);
+    let mut enc = Encoder::new(tr.w, tr.h, cfg);
     if presets { hj_session::presets::apply_preset(&mut enc, &pkg); }
+    // HJ_PARAMS="key=val,key=val"：消融用，预设之后再覆盖
+    if let Ok(ps) = std::env::var("HJ_PARAMS") {
+        for kv in ps.split(',').filter(|s| !s.is_empty()) {
+            let (k, v) = kv.split_once('=').expect("HJ_PARAMS key=val");
+            assert!(enc.set_param(k, v.parse().unwrap()), "未知参数 {k}");
+        }
+    }
     let mut dec = Decoder::new(tr.w, tr.h, 4);
     let (mut fid, mut first) = (0u32, true);
     let mut rep = trace::Replay::new(tr);
@@ -87,11 +118,36 @@ fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
             r.resid_rows += e.stat.rows_resid as u64;
             r.reset_frames += (flags & msg::RESET != 0) as usize;
             fnv(&mut r.hash, &m);
+            if std::env::var_os("HJ_DETAIL").is_some() {
+                let st = &e.stat;
+                eprintln!("#{:4} t={:6} {:6}B copy={} sh={} dirty={} resid={} pool={} lits={} fills={} bytes[hist,copy,fill,ui,img,pool]={:?}", i - 1, t, m.len(), st.copies, st.shift, st.rows_dirty, st.rows_resid, st.pool_rows, st.lits, st.fills, st.bytes);
+            }
+            if let Ok(d) = std::env::var("HJ_DUMP") {
+                // HJ_DUMP=<帧序号,…>：写 $HJ_DUMP_DIR/<序号>.png（画面）与 <序号>-own.png（归属着色：COPY 绿、FILL 蓝、UI 红、图 黄、池 青）
+                if d.split(',').any(|x| x.parse::<u64>().ok() == Some(i - 1)) {
+                    let dir = std::env::var("HJ_DUMP_DIR").unwrap_or("/var/tmp/hjb/dump".into());
+                    std::fs::create_dir_all(&dir).unwrap();
+                    let sn = enc.snapshot();
+                    let rgb: Vec<u8> = sn.px.iter().flat_map(|&p| [p as u8, (p >> 8) as u8, (p >> 16) as u8]).collect();
+                    png(&format!("{dir}/{}-{}.png", r.name.replace('/', "_"), i - 1), tr.w, tr.h, &rgb);
+                    let col = |o: u8| -> [u8; 3] { match o { 1 => [0, 160, 0], 2 => [0, 0, 255], 3 => [255, 0, 0], 4 => [255, 255, 0], 5 => [0, 255, 255], 0 => [90, 90, 90], _ => [0, 0, 0] } };
+                    let own: Vec<u8> = sn.own.iter().zip(&sn.px).flat_map(|(&o, &p)| { let c = col(o); [(c[0] as u32 / 2 + (p as u8 as u32) / 2) as u8, (c[1] as u32 / 2 + ((p >> 8) as u8 as u32) / 2) as u8, (c[2] as u32 / 2 + ((p >> 16) as u8 as u32) / 2) as u8] }).collect();
+                    png(&format!("{dir}/{}-{}-own.png", r.name.replace('/', "_"), i - 1), tr.w, tr.h, &own);
+                }
+            }
             r.enc_ms.push(dt.as_secs_f64() * 1e3);
+            r.us[0] += e.stat.us_diff as u64; r.us[1] += e.stat.us_motion as u64; r.us[2] += e.stat.us_find as u64; r.us[3] += e.stat.us_resid as u64; r.us[4] += (dt.as_micros() as u64);
             if flags & msg::RESET != 0 { dec.reset(); }
             if dec.apply_at(e.epoch, e.origin, &e.ops).is_err() || dec.hash() != e.hash { r.fails += 1; }
         }
-        if dec.fb() != &px[..] { r.fails += 1; }
+        if dec.fb() != &px[..] {
+            r.fails += 1;
+            if std::env::var_os("HJ_DETAIL").is_some() {
+                let bad: Vec<usize> = (0..tr.h).filter(|&y| dec.fb()[y * tr.w..(y + 1) * tr.w] != px[y * tr.w..(y + 1) * tr.w]).collect();
+                let x: Vec<usize> = (0..tr.w).filter(|&x| dec.fb()[bad[0] * tr.w + x] != px[bad[0] * tr.w + x]).collect();
+                eprintln!("FAIL #{} 坏行 {} 首行 {} 列 {:?}..{:?}", i - 1, bad.len(), bad[0], x.first(), x.last());
+            }
+        }
     }
     let _ = spare;
     r
@@ -126,6 +182,7 @@ fn main() {
         t.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let q = |f: f64| t.get(((t.len().max(1) - 1) as f64 * f) as usize).copied().unwrap_or(0.0);
         let _ = writeln!(timing, "  {:?}: {{\"enc_ms_p50\":{:.2},\"enc_ms_p90\":{:.2},\"enc_ms_max\":{:.2}}},", r.name, q(0.5), q(0.9), q(1.0));
+        if std::env::var_os("HJ_USEC").is_some() { let n = r.changed.max(1) as u64; eprintln!("  µs/帧 平均: 比较+哈希 {} 位移段(含find) {} 其中find {} 残差 {} 总 {}", r.us[0] / n, r.us[1] / n, r.us[2] / n, r.us[3] / n, r.us[4] / n); }
         eprintln!("{:48} {:4} 帧 {:8.1} KB  失败 {}", r.name, r.frames, r.bytes as f64 / 1e3, r.fails);
         results.push((r, (q(0.5), q(0.9), q(1.0))));
     }
