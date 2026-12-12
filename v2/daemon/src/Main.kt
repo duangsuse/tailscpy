@@ -5,19 +5,27 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 // 用法（在 B 上）：
-//   app_process -Djava.class.path=/data/local/tmp/mm2/hj.dex /system/bin hj.MainKt <libhj_host.so> <端口> <64位十六进制令牌> <web目录> [fps=60] [zstd级别=3] [历史帧=4]
-// 测试只允许这些包（用户限定）。服务只监听 127.0.0.1，经 adb forward / reverse 访问。
-val WHITELIST = listOf("com.android.settings", "com.absinthe.libchecker", "com.sirma.mobile.bible.android", "de.szalkowski.activitylauncher", "com.azefsw.audioconnect", "com.android.calendar", "com.miui.calculator", "InfinityLoop1309.NewPipeEnhanced", "org.qpython.qpy", "com.and96.aggregator_news", "com.aefyr.sai")
+//   app_process -Djava.class.path=/data/local/tmp/mm2/hj.dex /system/bin hj.MainKt <libhj_host.so> <端口> <64位十六进制令牌|dev> <web目录> [fps=60] [zstd级别=3] [历史帧=4]
+// 令牌写 dev = 开发模式：不验令牌、不监听 Tailscale 网卡，只有回环（adb forward）能到。
+// 只允许白名单里的包（.so 同目录的 whitelist.txt）。
+/** 白名单不写死：读 .so 同目录的 whitelist.txt（daemon/run.sh 从 v2/whitelist.txt 推过来；一行一个包名，# 开头是注释）。 */
+fun loadWhitelist(dir: File): List<String> =
+    File(dir, "whitelist.txt").readLines().map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }
+
 
 fun main(args: Array<String>) {
-    if (args.size < 4) { System.err.println("用法: hj.MainKt <so> <port> <token64hex> <webdir> [fps] [level] [hist]"); return }
+    if (args.size < 4) { System.err.println("用法: hj.MainKt <so> <port> <token64hex|dev> <webdir> [fps] [level] [hist]"); return }
     // Android 的默认处理器遇到任何线程的未捕获异常都会 kill -9 整个进程；这里只记日志，让服务继续
     Thread.setDefaultUncaughtExceptionHandler { t, e -> log("线程 ${t.name} 未捕获异常: $e"); e.printStackTrace(System.out); System.out.flush() }
+    val dir = File(args[0]).absoluteFile.parentFile
+    val whitelist = try { loadWhitelist(dir) } catch (e: Exception) { System.err.println("读不到白名单 ${dir}/whitelist.txt: $e"); return }
+    if (whitelist.isEmpty()) { System.err.println("白名单为空：${dir}/whitelist.txt"); return }
+    log("白名单 ${whitelist.size} 个包")
     log("加载 ${args[0]}")
     System.load(args[0])
     val events = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.LITTLE_ENDIAN)
     log("启动服务")
-    val err = Native.start(args[1].toInt(), args[3], args[2], WHITELIST.joinToString(","), args.getOrNull(4)?.toInt() ?: 60, args.getOrNull(5)?.toInt() ?: 3, args.getOrNull(6)?.toInt() ?: 4,
+    val err = Native.start(args[1].toInt(), args[3], args[2], whitelist.joinToString(","), args.getOrNull(4)?.toInt() ?: 60, args.getOrNull(5)?.toInt() ?: 3, args.getOrNull(6)?.toInt() ?: 4,
         android.os.Build.VERSION.SDK_INT, android.os.Build.MODEL, events)
     if (err.isNotEmpty()) { System.err.println("启动失败: $err"); return }
     log("初始化平台层")
@@ -53,7 +61,6 @@ fun dispatch(pf: Platform, kind: Int, b: ByteBuffer, o: Int, len: Int) {
         1 -> { // OPEN: w h dpi fps (i32) + pkg
             val w = b.getInt(o); val h = b.getInt(o + 4); val dpi = b.getInt(o + 8)
             val pkg = String(ByteArray(len - 16) { b.get(o + 16 + it) })
-            if (pkg !in WHITELIST) { Native.sessionReady(-1, "不在白名单: $pkg"); return }
             pf.settings.disable()
             input.reset()
             val err = pf.capture.open(w, h, dpi, pkg)

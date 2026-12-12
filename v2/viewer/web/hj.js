@@ -82,7 +82,7 @@ class App {
   // 失败就退回 WebSocket（同一端口，走 Tailscale 或 adb 转发）。
   async connect() {
     const tok = ($('tok').value || this.params.get('t') || '').trim();
-    if (!/^[0-9a-fA-F]{64}$/.test(tok)) { this.status('令牌必须是 64 位十六进制', true); return; }
+    if (!this.dev && !/^[0-9a-fA-F]{64}$/.test(tok)) { this.status('令牌必须是 64 位十六进制', true); return; }
     this.opened = false;
     this.want = true;
     if (navigator.webTransport && this.force !== 'ws') {
@@ -612,7 +612,9 @@ class App {
     }, 1000);
     setInterval(() => this.pollStats(), 1000);
     addEventListener('resize', () => { if (this.W) this.layout(); });
-    if (this.params.get('t')) {
+    try { this.dev = !!(await (await fetch('/info')).json()).dev; } catch { this.dev = false; }   // 开发模式的 host 不要令牌
+    if (this.dev) $('tok').placeholder = '开发模式：不需要令牌';
+    if (this.dev || this.params.get('t')) {
       this.connect();
       if (this.params.get('auto')) {
         $('gear').style.display = 'none';

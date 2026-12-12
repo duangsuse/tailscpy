@@ -55,7 +55,10 @@ pub extern "system" fn Java_hj_Native_start<'l>(
     if SERVER.get().is_some() {
         return ret(&mut env, "已经启动");
     }
-    let Some(token) = hex32(&jstr(&mut env, &token)) else { return ret(&mut env, "token 必须是 64 位十六进制") };
+    // token = "dev"：开发模式，不验令牌，且不监听 Tailscale 网卡（只有回环 / adb 转发能到）
+    let tok_s = jstr(&mut env, &token);
+    let dev = tok_s == "dev";
+    let token = if dev { None } else { match hex32(&tok_s) { Some(t) => Some(t), None => return ret(&mut env, "token 必须是 64 位十六进制或 dev") } };
     let buf = JByteBuffer::from(events);
     let (Ok(p), Ok(n)) = (env.get_direct_buffer_address(&buf), env.get_direct_buffer_capacity(&buf)) else { return ret(&mut env, "events 必须是直接 ByteBuffer") };
     EV_PTR.store(p as usize, Release);
@@ -72,7 +75,7 @@ pub extern "system" fn Java_hj_Native_start<'l>(
     };
     let kp = Arc::new(KotlinPlatform::default());
     let host = Host::new(cfg, kp.clone());
-    if let Err(e) = hj_transport::spawn(host.clone(), Opts { port: port as u16, webdir, tailscale: true, wt_ip: None }) {
+    if let Err(e) = hj_transport::spawn(host.clone(), Opts { port: port as u16, webdir, tailscale: !dev, wt_ip: None }) {
         return ret(&mut env, &format!("监听 127.0.0.1:{port} 失败: {e}"));
     }
     let _ = SERVER.set((host, kp));

@@ -16,14 +16,18 @@ ap.add_argument("--serial", default=""); ap.add_argument("--fps", type=int, defa
 ap.add_argument("--rec", action="store_true", help="录语料：会话开始即录编码输入帧（带时间戳），结束后拉回 --corpus/trace/<设备>/<包>/<场景>/<批次>/")
 ap.add_argument("--corpus", default=os.path.expanduser("~/corpus"))
 a = ap.parse_args()
-tok = open(f"/tmp/mm2/token.{a.port}").read().strip()
+try: tok = open(f"/tmp/mm2/token.{a.port}").read().strip()
+except OSError: tok = ""
+try: dev_mode = json.load(urllib.request.urlopen(f"http://localhost:{a.port}/info", timeout=3)).get("dev")
+except Exception: dev_mode = False
+if dev_mode: tok = ""   # 开发模式的 host 不要令牌
 base = f"http://localhost:{a.port}"
 def stats():
     try: return json.load(urllib.request.urlopen(base + "/stats", timeout=3))
     except Exception as e: return None
 if stats() is None: sys.exit("B 上的守护进程没起（先 daemon/run.sh <B序列号>）")
 urllib.request.urlopen(urllib.request.Request(base + "/report", data=b"null", method="POST"), timeout=3)   # 清掉上一轮的旧报告
-q = f"t={tok}&app={a.app}&w={a.w}&h={a.h}&dpi={a.dpi}&fps={a.fps}&auto={a.auto}" + ("" if a.no_verify else "&verify=1")
+q = (f"t={tok}&" if tok else "") + f"app={a.app}&w={a.w}&h={a.h}&dpi={a.dpi}&fps={a.fps}&auto={a.auto}" + ("" if a.no_verify else "&verify=1")
 url = f"{base}/?{q}"
 cleanup = []
 rec_dev = None

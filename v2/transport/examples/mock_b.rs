@@ -112,7 +112,7 @@ fn main() {
     let port: u16 = a.first().and_then(|s| s.parse().ok()).unwrap_or(18099);
     let web = a.get(1).cloned().unwrap_or_else(|| format!("{}/../viewer/web", env!("CARGO_MANIFEST_DIR")));
     let platform = Arc::new(MockPlatform::default());
-    let host = Host::new(Config { token: [0xab; 32], whitelist: vec!["demo".into(), "com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "mock".into() }, platform.clone());
+    let host = Host::new(Config { token: Some([0xab; 32]), whitelist: vec!["demo".into(), "com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "mock".into() }, platform.clone());
     let _ = platform.host.set(host.clone());
     spawn(host, Opts { port, webdir: web.into(), tailscale: false, wt_ip: None }).expect("监听失败");
     println!("假 B 端: http://127.0.0.1:{port}/?t={}&app=demo", "ab".repeat(32));

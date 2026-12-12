@@ -17,12 +17,16 @@ if [ -z "$NOPUSH" ] && [ -s $OUT/hj.dex ] && [ -s $OUT/libhj_host.so ]; then
 elif [ -z "$NOPUSH" ]; then echo "!! daemon/out 里没有构建产物，起的是设备上已有的文件；先跑 daemon/build.sh" >&2
 fi
 # 令牌按设备持久化（在设备上）：换了令牌，之前配对过的 A 端就连不上了（自动重连也会一直失败）
+# 白名单不进代码：v2/whitelist.txt（HJ_WHITELIST 可换文件）→ $D/whitelist.txt，stop 之后重启生效
+adb -s $S push ${HJ_WHITELIST:-${0:A:h:h}/whitelist.txt} $D/whitelist.txt >/dev/null || { echo "白名单推送失败" >&2; exit 1; }
+# 默认开发模式（不要令牌，只绑回环）；HJ_AUTH=1 = 令牌模式（同时监听 Tailscale 网卡）
 adb -s $S shell "mkdir -p $D && { [ -s $D/token ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > $D/token; }" >/dev/null
 TOK=$(adb -s $S shell "cat $D/token" | tr -d '\r\n')
 mkdir -p /tmp/mm2; echo -n $TOK > /tmp/mm2/token.$PORT
-adb -s $S shell -n "cd $D && (setsid nohup app_process -Djava.class.path=$D/hj.dex /system/bin hj.MainKt $D/libhj_host.so $PORT $TOK $D/web ${3:-60} ${4:-3} ${5:-4} > $D/log.$PORT.txt 2>&1 < /dev/null & echo \$! > $D/pid.$PORT)"
+ARG=$TOK; [ -z "$HJ_AUTH" ] && ARG=dev
+adb -s $S shell -n "cd $D && (setsid nohup app_process -Djava.class.path=$D/hj.dex /system/bin hj.MainKt $D/libhj_host.so $PORT $ARG $D/web ${3:-60} ${4:-3} ${5:-4} > $D/log.$PORT.txt 2>&1 < /dev/null & echo \$! > $D/pid.$PORT)"
 adb -s $S forward tcp:$PORT tcp:$PORT
 for i in {1..30}; do sleep 0.3; curl -s -m 1 localhost:$PORT/stats >/dev/null && break; done
 curl -s -m 2 localhost:$PORT/stats >/dev/null || { echo "服务没起来，日志:"; adb -s $S shell "cat $D/log.$PORT.txt"; exit 1; }
 echo "运行中的构建: $(curl -s -m 2 localhost:$PORT/build.txt 2>/dev/null)" >&2
-echo "http://localhost:$PORT/?t=$TOK"
+[ -z "$HJ_AUTH" ] && echo "http://localhost:$PORT/" || echo "http://localhost:$PORT/?t=$TOK"

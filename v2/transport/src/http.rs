@@ -45,6 +45,7 @@ pub fn router(host: Arc<Host>, webdir: PathBuf) -> Router {
         .route("/ws", get(|State(s): State<St>, u: WebSocketUpgrade| async move { crate::ws::upgrade(s.host, u) }))
         .route("/stats", get(|State(s): State<St>| async move { into(s.host.http_stats()) }))
         .route("/frames", get(|State(s): State<St>| async move { into(s.host.http_frames()) }))
+        .route("/info", get(|State(s): State<St>| async move { into(s.host.http_info()) }))
         .route("/cert", get(|State(s): State<St>| async move { into(s.host.http_cert()) }))
         .route("/tilemap", get(|State(s): State<St>| async move { into(s.host.http_tilemap()) }))
         .route("/tune", get(|State(s): State<St>, Query(q): Q| async move { into(s.host.http_tune_get(&q)) }).post(|State(s): State<St>, Query(q): Q| async move { blocking(move || s.host.http_tune_post(&q)).await }))

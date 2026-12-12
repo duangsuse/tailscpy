@@ -40,10 +40,17 @@ stale() {   # 源码比构建产物新
   [ -n "$(find codec/src session/src transport/src host/src viewer/src viewer/web daemon/src proto/src -type f -newer daemon/out/hj.dex 2>/dev/null | head -1)" ]
 }
 urls() {
+  local dev=$(curl -s -m 2 localhost:$PORT/info | grep -c '"dev":true')
   local tok=$(cat /tmp/mm2/token.$PORT 2>/dev/null)
-  echo "本机（adb 转发）   http://localhost:$PORT/?t=$tok"
-  local ts=$(sh_b "grep -o 'Tailscale 直连：ws://[0-9.]*' $MM2DIR/log.$PORT.txt 2>/dev/null | tail -1" | grep -o '[0-9.]*$')
-  [ -n "$ts" ] && echo "tailscale 直连     http://$ts:$PORT/?t=$tok" || echo "tailscale 直连     （B 上没有 tailscale0，只能走 adb 转发）"
+  if [ "$dev" = 1 ]; then
+    echo "模式               开发（不要令牌，只绑回环；HJ_AUTH=1 换令牌模式，需先 stop）"
+    echo "本机（adb 转发）   http://localhost:$PORT/"
+  else
+    echo "模式               令牌（同时监听 tailscale 网卡）"
+    echo "本机（adb 转发）   http://localhost:$PORT/?t=$tok"
+    local ts=$(sh_b "grep -o 'Tailscale 直连：ws://[0-9.]*' $MM2DIR/log.$PORT.txt 2>/dev/null | tail -1" | grep -o '[0-9.]*$')
+    [ -n "$ts" ] && echo "tailscale 直连     http://$ts:$PORT/?t=$tok" || echo "tailscale 直连     （B 上没有 tailscale0，只能走 adb 转发）"
+  fi
 }
 
 case $CMD in

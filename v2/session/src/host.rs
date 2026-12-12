@@ -19,7 +19,8 @@ use crate::stats::{Chain, FrameRec, Stats};
 const MAX_INFLIGHT: u32 = 3;
 
 pub struct Config {
-    pub token: Token,
+    /// None = 开发模式：不验令牌（只应绑回环，见 hj-host 的 JNI 启动参数 `dev`）。
+    pub token: Option<Token>,
     /// 只允许这些包（用户限定的测试 App）。
     pub whitelist: Vec<String>,
     pub fps: u32,
@@ -163,8 +164,8 @@ impl Host {
         })
     }
 
-    pub fn token(&self) -> &Token {
-        &self.cfg.token
+    pub fn token(&self) -> Option<&Token> {
+        self.cfg.token.as_ref()
     }
 
     pub(crate) fn start_rec(&self, dir: String, scenario: &str, w: usize, h: usize, pkg: &str) -> Result<(), String> {
@@ -261,7 +262,7 @@ impl Host {
                     conn.send_ctl(&ServerMsg::Reject(Reject { reason: RejectReason::Version, version: VERSION }));
                     return false;
                 }
-                if !ct_eq(&h.token, &self.cfg.token) {
+                if self.cfg.token.as_ref().is_some_and(|t| !ct_eq(&h.token, t)) {
                     conn.send_ctl(&ServerMsg::Reject(Reject { reason: RejectReason::Token, version: VERSION }));
                     return false;
                 }

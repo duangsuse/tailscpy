@@ -1,0 +1,12 @@
+# 允许投屏的 App（一行一个包名）。改完 ./dev.sh stop && ./dev.sh 生效（run.sh 会把它推到 B 的 $MM2DIR/whitelist.txt）。
+com.android.settings
+com.absinthe.libchecker
+com.sirma.mobile.bible.android
+de.szalkowski.activitylauncher
+com.azefsw.audioconnect
+com.android.calendar
+com.miui.calculator
+InfinityLoop1309.NewPipeEnhanced
+org.qpython.qpy
+com.and96.aggregator_news
+com.aefyr.sai

@@ -42,7 +42,7 @@ impl Platform for Mock {
 
 fn start(port: u16) -> (Arc<Host>, Arc<Mock>) {
     let mock = Arc::new(Mock::default());
-    let host = Host::new(Config { token: TOKEN, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock.clone());
+    let host = Host::new(Config { token: Some(TOKEN), whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock.clone());
     hj_transport::spawn(host.clone(), hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: None }).unwrap();
     // 等 axum 开始 accept
     for _ in 0..50 {
@@ -512,7 +512,7 @@ fn webtransport_full_path_zero_px() {
     use wtransport::{ClientConfig, Endpoint, tls::Sha256Digest};
     let port = 18761;
     let mock = Arc::new(Mock::default());
-    let host = Host::new(Config { token: TOKEN, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock.clone());
+    let host = Host::new(Config { token: Some(TOKEN), whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock.clone());
     hj_transport::spawn(host.clone(), hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: Some("127.0.0.1".parse().unwrap()) }).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let cert = String::from_utf8(http_get(port, "/cert")).unwrap();
@@ -522,7 +522,6 @@ fn webtransport_full_path_zero_px() {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
     let srv2 = host.clone();
     rt.block_on(async move {
-        use tokio::io::AsyncWriteExt as _;
         let cfg = ClientConfig::builder().with_bind_default().with_server_certificate_hashes([Sha256Digest::new(hash)]).build();
         let conn = Endpoint::client(cfg).unwrap().connect(format!("https://127.0.0.1:{port}/")).await.unwrap();
         let (mut tx, mut rx) = conn.open_bi().await.unwrap().await.unwrap();
@@ -578,4 +577,23 @@ fn webtransport_full_path_zero_px() {
     std::thread::sleep(Duration::from_millis(200));
     let json = host.stats.lock().unwrap().json();
     assert!(json.contains("\"verify_bad\":0") && !json.contains("\"verify_ok\":0"), "{json}");
+}
+
+/// 开发模式（token = None）：握手不验令牌、`/tune` 不要 `t`，`/info` 告诉页面不用令牌。
+#[test]
+fn dev_mode_needs_no_token() {
+    let port = 18771;
+    let mock = Arc::new(Mock::default());
+    let host = Host::new(Config { token: None, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock);
+    hj_transport::spawn(host, hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: None }).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(String::from_utf8(http_get(port, "/info")).unwrap().contains("\"dev\":true"));
+    let mut c = Client::connect(port);
+    let mut h = hello();
+    if let ClientMsg::Hello(h) = &mut h {
+        h.token = [0; 32];
+    }
+    c.ctl(&h);
+    assert!(matches!(c.recv_ctl(), ServerMsg::Welcome(_)), "开发模式不该验令牌");
+    assert!(http_post(port, "/tune?k=pool_mb&v=8").contains("\"params\""), "开发模式 /tune 不要令牌");
 }

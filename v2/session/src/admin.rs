@@ -44,6 +44,11 @@ impl Host {
         Resp::json(self.stats.lock().unwrap().frames_json())
     }
 
+    /// `GET /info`：页面据此决定要不要令牌（开发模式不要，直接连）。
+    pub fn http_info(&self) -> Resp {
+        Resp::json(format!("{{\"dev\":{}}}", self.cfg.token.is_none()))
+    }
+
     pub fn http_cert(&self) -> Resp {
         let h = self.qt_cert.lock().unwrap().clone().unwrap_or_default();
         Resp::json(format!("{{\"sha256\":{h:?}}}"))
@@ -86,9 +91,11 @@ impl Host {
 
     /// `POST /tune?t=<令牌>&k=<键>&v=<数>[&app=<包>]`：改一项参数，返回最新参数表；`k=longshot` 返回长截图 PNG。
     pub fn http_tune_post(self: &Arc<Self>, q: &Query) -> Resp {
-        let tok = q.get("t").and_then(|t| hex_token(t));
-        if !tok.is_some_and(|t| ct_eq(&t, &self.cfg.token)) {
-            return Resp::text(403, "bad token");
+        if let Some(want) = &self.cfg.token {
+            let tok = q.get("t").and_then(|t| hex_token(t));
+            if !tok.is_some_and(|t| ct_eq(&t, want)) {
+                return Resp::text(403, "bad token");
+            }
         }
         let Some(k) = q.get("k").cloned() else { return Resp::text(400, "no key") };
         let sess = self.current_session();
