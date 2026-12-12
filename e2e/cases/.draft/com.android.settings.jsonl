@@ -1,2 +1,0 @@
-{"v":2,"pkg":"com.android.settings","device":"motorola motorola razr 40","sdk":35,"w":1080,"h":2640,"dpi":420,"created":"2026-11-22T05:52:08.227Z","wait":{"change":0.005,"settle_ms":500,"timeout_ms":3000,"ignore":[]}}
-{"Open":"com.android.settings","res":{"tChange":428,"tSettle":0,"rows":1461,"volatile":[339,2560]},"stack":[1,"com.android.settings/.Settings"],"wait":{"settle_ms":700,"timeout_ms":700}}
