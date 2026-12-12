@@ -1,22 +1,57 @@
-//! 不经 JNI 的端到端：假的「Kotlin」线程（取命令、回报就绪、交帧）+ 手写 WebSocket 客户端 + hj-codec 解码器。
+//! 不经 JNI 的端到端：假平台（Mock Platform，开会话就绪、交帧）+ 真 axum 传输 + 手写 WebSocket 客户端 + hj-codec 解码器。
+
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use hj_codec::{Decoder, msg as fmsg, pix};
-use hj_host::server::{Cfg, Server, cmd};
 use hj_proto::*;
+use hj_session::{Config, Host, OpenReq, Platform};
 
 const W: usize = 240;
 const H: usize = 480;
 const TOKEN: Token = [7; 32];
 
-fn start(port: u16) -> Arc<Server> {
-    let srv = Server::new(Cfg { port, webdir: "/nonexistent".into(), token: TOKEN, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into(), pipe: Some(format!("/tmp/mm2-test-ctl.{port}").into()), tailscale: false });
-    srv.listen().unwrap();
-    srv
+/// 假平台（“Kotlin”）：开会话立刻就绪，记下收到的一切。
+#[derive(Default)]
+struct Mock {
+    seen: Mutex<Vec<Seen>>,
+}
+
+#[derive(Debug, Clone)]
+enum Seen {
+    Open(String),
+    Close,
+    Input(String),
+}
+
+impl Platform for Mock {
+    fn open(&self, r: &OpenReq) -> Result<i32, String> {
+        self.seen.lock().unwrap().push(Seen::Open(r.pkg.clone()));
+        Ok(5)
+    }
+    fn close(&self) {
+        self.seen.lock().unwrap().push(Seen::Close);
+    }
+    fn inject(&self, ev: &Input) {
+        self.seen.lock().unwrap().push(Seen::Input(format!("{ev:?}")));
+    }
+}
+
+fn start(port: u16) -> (Arc<Host>, Arc<Mock>) {
+    let mock = Arc::new(Mock::default());
+    let host = Host::new(Config { token: TOKEN, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock.clone());
+    hj_transport::spawn(host.clone(), hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: None }).unwrap();
+    // 等 axum 开始 accept
+    for _ in 0..50 {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    (host, mock)
 }
 
 struct Client {
@@ -69,7 +104,7 @@ impl Client {
     fn connect(port: u16) -> Self {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-        s.write_all(format!("GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").as_bytes()).unwrap();
+        s.write_all(format!("GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").as_bytes()).unwrap();
         let mut head = Vec::new();
         let mut b = [0u8; 1];
         while !head.ends_with(b"\r\n\r\n") {
@@ -138,37 +173,11 @@ fn hello() -> ClientMsg {
     ClientMsg::Hello(Hello { version: VERSION, token: TOKEN, name: "test".into(), caps: Caps { video: vec![], lit: vec![Lit::Zstd], datagram: false } })
 }
 
-/// 假 Kotlin：取到 OPEN 就回报就绪，之后按需交帧。
-fn fake_kotlin(srv: Arc<Server>) -> std::thread::JoinHandle<Vec<(u8, Vec<u8>)>> {
-    std::thread::spawn(move || {
-        let mut buf = vec![0u8; 65536];
-        let mut seen = Vec::new();
-        let t = Instant::now();
-        while t.elapsed() < Duration::from_secs(8) {
-            let Some(n) = srv.cmds.drain(&mut buf) else { break };
-            let mut p = 0;
-            while p < n {
-                let (kind, len) = (buf[p], u16::from_le_bytes([buf[p + 2], buf[p + 3]]) as usize);
-                let pl = buf[p + 4..p + 4 + len].to_vec();
-                p += 4 + len;
-                if kind == cmd::OPEN {
-                    srv.session_ready(Ok(5));
-                }
-                seen.push((kind, pl));
-                if kind == cmd::CLOSE {
-                    return seen;
-                }
-            }
-        }
-        seen
-    })
-}
-
 fn screen(seed: u32) -> Vec<u32> {
     (0..W * H).map(|i| if (i % W) / 20 == (seed as usize % 10) { pix(200, 30, 30) } else if i / W % 40 < 3 { pix(30, 30, 30 + (i % 200) as u8) } else { pix(240, 240, 240) }).collect()
 }
 
-fn submit(srv: &Server, f: &[u32], stride_pad: usize) {
+fn submit(srv: &Host, f: &[u32], stride_pad: usize) {
     let stride = W * 4 + stride_pad;
     let mut raw = vec![0u8; stride * H];
     for y in 0..H {
@@ -183,8 +192,7 @@ fn submit(srv: &Server, f: &[u32], stride_pad: usize) {
 #[test]
 fn full_path_zero_px() {
     let port = 18731;
-    let srv = start(port);
-    let kt = fake_kotlin(srv.clone());
+    let (srv, mock) = start(port);
     let mut c = Client::connect(port);
     c.ctl(&hello());
     assert!(matches!(c.recv_ctl(), ServerMsg::Welcome(_)));
@@ -239,16 +247,18 @@ fn full_path_zero_px() {
     assert!(json.contains("\"verify_bad\":0"), "{json}");
     assert!(!json.contains("\"verify_ok\":0"), "{json}");
     drop(c);
-    let seen = kt.join().unwrap();
-    assert!(seen.iter().any(|(k, _)| *k == cmd::TOUCH));
-    assert!(seen.iter().any(|(k, p)| *k == cmd::GESTURE && p[0] == 3));
-    assert!(seen.iter().any(|(k, _)| *k == cmd::CLOSE), "连接断开必须通知 Kotlin 关会话");
+    std::thread::sleep(Duration::from_millis(300));
+    let seen = mock.seen.lock().unwrap().clone();
+    assert!(seen.iter().any(|e| matches!(e, Seen::Open(p) if p == "com.android.settings")));
+    assert!(seen.iter().any(|e| matches!(e, Seen::Input(d) if d.starts_with("Touch"))));
+    assert!(seen.iter().any(|e| matches!(e, Seen::Input(d) if d.contains("Back"))));
+    assert!(seen.iter().any(|e| matches!(e, Seen::Close)), "连接断开必须通知平台层关会话");
 }
 
 #[test]
 fn rejects_bad_token_and_non_whitelisted() {
     let port = 18732;
-    let srv = start(port);
+    let (srv, _m) = start(port);
     let mut c = Client::connect(port);
     let mut bad = hello();
     if let ClientMsg::Hello(h) = &mut bad {
@@ -272,7 +282,7 @@ fn http_stats_and_path_traversal() {
     let _srv = start(port);
     let get = |p: &str| {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.write_all(format!("GET {p} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).unwrap();
+        s.write_all(format!("GET {p} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
         let mut o = String::new();
         s.read_to_string(&mut o).unwrap();
         o
@@ -284,8 +294,8 @@ fn http_stats_and_path_traversal() {
 
 // ───────────── 合成层调试 ─────────────
 
-fn open(c: &mut Client, srv: &Arc<Server>) -> (Sid, std::thread::JoinHandle<Vec<(u8, Vec<u8>)>>) {
-    let kt = fake_kotlin(srv.clone());
+fn open(c: &mut Client, _srv: &Arc<Host>) -> (Sid, ()) {
+    let kt = ();
     c.ctl(&hello());
     assert!(matches!(c.recv_ctl(), ServerMsg::Welcome(_)));
     c.ctl(&ClientMsg::Req { rid: 1, req: Req::OpenSession(OpenSession { pkg: "com.android.settings".into(), user: 0, display: Display { w: W as u16, h: H as u16, dpi: 320 }, fps_cap: 0, resume: None }) });
@@ -294,7 +304,7 @@ fn open(c: &mut Client, srv: &Arc<Server>) -> (Sid, std::thread::JoinHandle<Vec<
 }
 
 /// 喂一帧并把收到的帧都应用到解码器，直到收到至少一帧。
-fn feed(c: &mut Client, srv: &Server, dec: &mut Decoder, sid: Sid, f: &[u32]) {
+fn feed(c: &mut Client, srv: &Host, dec: &mut Decoder, sid: Sid, f: &[u32]) {
     submit(srv, f, 0);
     let (t, b) = loop {
         let (t, b) = c.recv();
@@ -317,7 +327,7 @@ fn feed(c: &mut Client, srv: &Server, dec: &mut Decoder, sid: Sid, f: &[u32]) {
 #[test]
 fn first_frame_of_session_resets_polluted_decoder() {
     let port = 18747;
-    let srv = start(port);
+    let (srv, _m) = start(port);
     let mut c = Client::connect(port);
     let (sid, kt) = open(&mut c, &srv);
     // A 的解码器被“上一个会话的残留帧”污染：先应用另一个编码器编出的整屏画面
@@ -355,7 +365,7 @@ fn first_frame_of_session_resets_polluted_decoder() {
     dec.apply(ops).unwrap();
     assert!(dec.fb() == &f2[..]);
     drop(c);
-    kt.join().unwrap();
+    let _ = kt;
 }
 
 fn debug(c: &mut Client, rid: u32, d: DebugCmd) {
@@ -376,7 +386,7 @@ fn recv_res(c: &mut Client, rid: u32) -> Result<Res, Failure> {
 fn layer_list_is_read_only() {
     // mm1：合成层只有**只读列表**（没有开关、没有导出、没有归属）
     let port = 18741;
-    let srv = start(port);
+    let (srv, _m) = start(port);
     let mut c = Client::connect(port);
     let (sid, kt) = open(&mut c, &srv);
     let mut dec = Decoder::new(W, H, 4);
@@ -407,14 +417,14 @@ fn layer_list_is_read_only() {
     }
     assert!(got, "帧变了之后要跟上");
     drop(c);
-    kt.join().unwrap();
+    let _ = kt;
 }
 
 /// 分应用的优化参数：只影响指定 App；`/tilemap` 给出 B 端 tile 地图的状态。
 #[test]
 fn per_app_tuning_and_tilemap() {
     let port = 18744;
-    let srv = start(port);
+    let (srv, _m) = start(port);
     let mut c = Client::connect(port);
     let (sid, kt) = open(&mut c, &srv);
     let mut dec = Decoder::new(W, H, 4);
@@ -437,102 +447,14 @@ fn per_app_tuning_and_tilemap() {
     let body = String::from_utf8_lossy(&http_get(port, "/tilemap")).into_owned();
     assert!(body.contains("\"origin\""), "tilemap 缺 origin：{body}");
     drop(c);
-    kt.join().unwrap();
-}
-
-#[test]
-fn pipe_file_commands() {
-    let port = 18742;
-    let srv = start(port);
-    let mut c = Client::connect(port);
-    let (sid, kt) = open(&mut c, &srv);
-    let mut dec = Decoder::new(W, H, 4);
-    feed(&mut c, &srv, &mut dec, sid, &screen(0));
-    std::thread::sleep(Duration::from_millis(300)); // 等 mkfifo
-    let pipe = format!("/tmp/mm2-test-ctl.{port}");
-    let out = format!("{pipe}.out");
-    let say = |cmd: &str| {
-        let _ = std::fs::remove_file(&out);
-        std::fs::OpenOptions::new().write(true).open(&pipe).unwrap().write_all(format!("{cmd}\n").as_bytes()).unwrap();
-        for _ in 0..50 {
-            std::thread::sleep(Duration::from_millis(50));
-            // 文件可能是刚被写出来、内容还没落全（pipe_out 是覆盖写），空内容不算结果
-            if let Ok(t) = std::fs::read_to_string(&out) {
-                if !t.trim().is_empty() {
-                    return t;
-                }
-            }
-        }
-        panic!("管道命令 {cmd} 没有结果");
-    };
-    // mm1：只有只读层列表
-    let t = say("l");
-    assert!(t.contains("literal-ui"), "{t}");
-    assert!(say("xyz").contains("不认识"));
-    assert!(say("3t").contains("不认识"));
-    drop(c);
-    kt.join().unwrap();
-}
-
-/// FIFO 建不了的设备（SELinux 不让 shell 建 fifo_file）上的退化形态：被轮询的普通文件，追加和 `>` 重写都要认。
-#[test]
-fn pipe_as_plain_file() {
-    let port = 18743;
-    let file = std::path::PathBuf::from(format!("/tmp/mm2-test-cmdfile.{port}"));
-    let srv = start(port);
-    let mut c = Client::connect(port);
-    let (sid, kt) = open(&mut c, &srv);
-    let mut dec = Decoder::new(W, H, 4);
-    feed(&mut c, &srv, &mut dec, sid, &screen(0));
-    {
-        let (s, f) = (srv.clone(), file.clone());
-        std::thread::spawn(move || s.poll_file(&f));
-    }
-    std::thread::sleep(Duration::from_millis(300));
-    let out = format!("{}.out", "/tmp/mm2-test-ctl.18743"); // 结果文件跟配置里的 pipe 路径走
-    let ask = |append: bool, text: &str| {
-        let _ = std::fs::remove_file(&out);
-        let mut o = std::fs::OpenOptions::new();
-        if append { o.append(true); } else { o.write(true).truncate(true); }
-        o.open(&file).unwrap().write_all(text.as_bytes()).unwrap();
-        for _ in 0..40 {
-            std::thread::sleep(Duration::from_millis(50));
-            if let Ok(t) = std::fs::read_to_string(&out) {
-                return t;
-            }
-        }
-        panic!("命令 {text:?} 没有结果");
-    };
-    assert!(ask(true, "l\n").contains("literal-ui"));
-    // `>` 重写，大小与上一次相同：仍要识别为新命令
-    assert!(ask(false, "l\n").contains("literal-ui"));
-    assert!(ask(false, "l\n").contains("literal-ui"));
-    // 半行不处理，补上换行才执行
-    let _ = std::fs::remove_file(&out);
-    std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(b"l").unwrap();
-    std::thread::sleep(Duration::from_millis(400));
-    assert!(std::fs::read_to_string(&out).is_err(), "没有换行不该执行");
-    std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(b"\n").unwrap();
-    std::thread::sleep(Duration::from_millis(400));
-    assert!(std::fs::read_to_string(&out).unwrap().contains("literal-ui"));
-    drop(c);
-    kt.join().unwrap();
-}
-
-#[test]
-fn command_grammar() {
-    use hj_host::server::{Dbg, parse_cmd};
-    // mm1：管道命令只剩只读层列表
-    assert!(matches!(parse_cmd("l"), Some(Dbg::List)));
-    assert!(matches!(parse_cmd("L\n"), Some(Dbg::List)));
-    assert!(parse_cmd("x").is_none() && parse_cmd("3t").is_none() && parse_cmd("d").is_none() && parse_cmd("").is_none());
+    let _ = kt;
 }
 
 // ───────────── 运行时调参 ─────────────
 
 fn http(port: u16, method: &str, p: &str) -> String {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.write_all(format!("{method} {p} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n").as_bytes()).unwrap();
+    s.write_all(format!("{method} {p} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
     let mut o = String::new();
     s.read_to_string(&mut o).unwrap();
     o
@@ -541,7 +463,7 @@ fn http(port: u16, method: &str, p: &str) -> String {
 #[test]
 fn tune_over_http_needs_token_and_applies() {
     let port = 18751;
-    let srv = start(port);
+    let (srv, _m) = start(port);
     let mut c = Client::connect(port);
     let (sid, kt) = open(&mut c, &srv);
     let mut dec = Decoder::new(W, H, 4);
@@ -569,14 +491,91 @@ fn tune_over_http_needs_token_and_applies() {
 #[test]
 fn protocol_md_lists_every_frames_column() {
     let doc = include_str!("../../doc/PROTOCOL.md");
-    let j = hj_host::stats::Stats::default().frames_json();
+    let j = hj_session::stats::Stats::default().frames_json();
     let cols = &j[j.find('[').unwrap() + 1..j.find(']').unwrap()];
     for c in cols.split(',').map(|c| c.trim_matches('"')) {
         assert!(doc.contains(&format!("`{c}`")), "PROTOCOL.md 的 /frames 列表里没有 {c}");
     }
-    let stats = hj_host::stats::Stats::default().json();
+    let stats = hj_session::stats::Stats::default().json();
     for k in ["pool_bytes", "pool_limit", "pool_strips", "canvas_spans", "canvas_extent", "canvas_origin", "stack_depth"] {
         assert!(stats.contains(&format!("\"{k}\":")), "/stats 里没有 {k}");
         assert!(doc.contains(&format!("`{k}`")), "PROTOCOL.md 没有记 /stats 的 {k}");
     }
+}
+
+// ───────────── WebTransport（wtransport 客户端，回环）─────────────
+
+/// 与浏览器同一条路径：`GET /cert` 取证书 hash → serverCertificateHashes 固定证书 → 开一条双向流 → `u32 小端长度 | 标签 | 载荷`。
+#[test]
+fn webtransport_full_path_zero_px() {
+    use base64::Engine;
+    use wtransport::{ClientConfig, Endpoint, tls::Sha256Digest};
+    let port = 18761;
+    let mock = Arc::new(Mock::default());
+    let host = Host::new(Config { token: TOKEN, whitelist: vec!["com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "test".into() }, mock.clone());
+    hj_transport::spawn(host.clone(), hj_transport::Opts { port, webdir: "/nonexistent".into(), tailscale: false, wt_ip: Some("127.0.0.1".parse().unwrap()) }).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let cert = String::from_utf8(http_get(port, "/cert")).unwrap();
+    let b64 = cert.split('"').nth(3).expect("cert json").to_string();
+    assert!(!b64.is_empty(), "{cert}");
+    let hash: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(b64).unwrap().try_into().unwrap();
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let srv2 = host.clone();
+    rt.block_on(async move {
+        use tokio::io::AsyncWriteExt as _;
+        let cfg = ClientConfig::builder().with_bind_default().with_server_certificate_hashes([Sha256Digest::new(hash)]).build();
+        let conn = Endpoint::client(cfg).unwrap().connect(format!("https://127.0.0.1:{port}/")).await.unwrap();
+        let (mut tx, mut rx) = conn.open_bi().await.unwrap().await.unwrap();
+        let send = |tag: u8, body: Vec<u8>| {
+            let mut m = ((1 + body.len()) as u32).to_le_bytes().to_vec();
+            m.push(tag);
+            m.extend_from_slice(&body);
+            m
+        };
+        async fn recv(rx: &mut wtransport::RecvStream) -> (u8, Vec<u8>) {
+            let mut l = [0u8; 4];
+            rx.read_exact(&mut l).await.unwrap();
+            let mut m = vec![0u8; u32::from_le_bytes(l) as usize];
+            rx.read_exact(&mut m).await.unwrap();
+            (m[0], m[1..].to_vec())
+        }
+        tx.write_all(&send(wire::stream::CTL, wire::encode(&hello()).unwrap())).await.unwrap();
+        let (t, b) = recv(&mut rx).await;
+        assert_eq!(t, wire::stream::CTL);
+        assert!(matches!(wire::decode::<ServerMsg>(&b).unwrap(), ServerMsg::Welcome(_)));
+        let open = ClientMsg::Req { rid: 1, req: Req::OpenSession(OpenSession { pkg: "com.android.settings".into(), user: 0, display: Display { w: W as u16, h: H as u16, dpi: 320 }, fps_cap: 0, resume: None }) };
+        tx.write_all(&send(wire::stream::CTL, wire::encode(&open).unwrap())).await.unwrap();
+        let sid = loop {
+            let (t, b) = recv(&mut rx).await;
+            if t == wire::stream::CTL {
+                if let ServerMsg::Res { res: Ok(Res::Opened(o)), .. } = wire::decode(&b).unwrap() {
+                    break o.sid;
+                }
+            }
+        };
+        let mut dec = Decoder::new(W, H, 4);
+        for i in 0..6u32 {
+            let f = screen(i % 4);
+            submit(&srv2, &f, 0);
+            loop {
+                let (t, b) = recv(&mut rx).await;
+                if t != wire::stream::FRAMES {
+                    continue;
+                }
+                let (fid, flags, _e, _o, ops) = fmsg::parse(&b).unwrap();
+                if flags & fmsg::RESET != 0 {
+                    dec.reset();
+                }
+                dec.apply(ops).unwrap();
+                tx.write_all(&send(wire::stream::UP, wire::encode(&Up::Shown(Shown { sid, fid, t: 0, decode_us: 1 })).unwrap())).await.unwrap();
+                tx.write_all(&send(wire::stream::UP, wire::encode(&Up::Verify(Verify { sid, fid, hash: dec.hash() })).unwrap())).await.unwrap();
+                if dec.fb() == &f[..] {
+                    break;
+                }
+            }
+        }
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let json = host.stats.lock().unwrap().json();
+    assert!(json.contains("\"verify_bad\":0") && !json.contains("\"verify_ok\":0"), "{json}");
 }

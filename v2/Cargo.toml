@@ -1,5 +1,5 @@
 [workspace]
-members = ["proto", "codec", "host", "viewer", "bench"]
+members = ["proto", "codec", "session", "transport", "host", "viewer", "bench"]
 resolver = "3"
 
 [profile.release]

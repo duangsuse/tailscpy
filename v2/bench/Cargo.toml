@@ -6,5 +6,6 @@ description = "活镜评测（goal-v2 S0）：带时间戳的连续帧语料重�
 
 [dependencies]
 hj-codec = { path = "../codec" }
+hj-session = { path = "../session" }
 flate2 = "1"
 serde_json = "1"

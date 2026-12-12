@@ -10,11 +10,11 @@ import java.util.concurrent.TimeUnit
  *
  * 只反映 Activity 栈：同一个 Activity 里的 Fragment / Compose 导航深度不变。
  */
-class Stack(private val display: () -> Int) {
+class DumpsysA11y(private val display: () -> Int) : A11y {
     private val ex = Executors.newSingleThreadScheduledExecutor { Thread(it, "hj-stack").also { t -> t.isDaemon = true } }
     private var lastPoke = 0L
 
-    @Synchronized fun poke(vararg delaysMs: Long) {
+    @Synchronized override fun poke(vararg delaysMs: Long) {
         val d = display(); val now = System.nanoTime()
         if (d < 0 || now - lastPoke < 80_000_000L) return   // 一串抬手/按键合并
         lastPoke = now

@@ -1,0 +1,11 @@
+# 真机基线 · 2026-12-12 17:16 · S1 验收：session/transport(axum+wtransport)/jni 拆分 + Kotlin 四接口，同基线口径
+# 设备 + 端口 8765，adb forward，PC 无头 Chrome，App=com.android.settings 540x1200@240，verify=1
+# 延迟 = 触摸/滚轮 → 页面收到首个变化帧（含 adb forward 往返与 A 端解码，不含上屏）；每轮取该轮 p50/p90，再对各轮取中位数
+# fps = drag3s 场景：持续触摸拖动 3 s 内页面收到的帧数 / 3
+
+场景             轮数    p50中位ms    p90中位ms    fps中位    0px通过    0px失败
+wheel           5       66.3       85.1     None      234        0
+scroll          5       85.0      100.0     None      204        0
+drag3s          5       13.4       13.4     44.9      227        0
+
+drag3s 各轮 fps: 45.6, 44.9, 45.3, 43.6, 44.9

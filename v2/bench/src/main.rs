@@ -11,22 +11,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use hj_codec::{Config, Decoder, Encoder, msg};
+use hj_codec::{Decoder, Encoder, msg};
 use trace::Trace;
-
-/// 与 host 同源的分 App 预设（S1 之后移到 session crate，两处共用）。
-const PRESETS: &[(&str, &[(&str, f64)])] = &[
-    ("com.google.android.calendar", &[("zstd_level", 1.0), ("pool_mb", 32.0)]),
-    ("com.sirma.mobile.bible.android", &[("zstd_level", 1.0), ("pool_mb", 32.0)]),
-    ("com.aefyr.sai", &[("zstd_level", 1.0), ("pool_mb", 32.0)]),
-    ("com.android.settings", &[("zstd_level", 5.0), ("pool_mb", 64.0)]),
-    ("org.qpython.qpy", &[("zstd_level", 5.0), ("pool_mb", 64.0)]),
-    ("com.absinthe.libchecker", &[("zstd_level", 5.0), ("pool_mb", 64.0)]),
-    ("de.szalkowski.activitylauncher", &[("zstd_level", 5.0), ("pool_mb", 64.0)]),
-    ("com.azefsw.audioconnect", &[("zstd_level", 5.0), ("pool_mb", 64.0)]),
-    ("com.and96.aggregator_news", &[("zstd_level", 5.0), ("pool_mb", 64.0)]),
-    ("com.miui.calculator", &[("zstd_level", 5.0), ("pool_mb", 64.0)]),
-];
 
 #[derive(Default, Clone)]
 struct Res {
@@ -66,12 +52,9 @@ fn pct(v: &[u32], p: f64) -> u32 {
 fn run(tr: &Trace, clock: Option<u64>, presets: bool) -> Res {
     let pkg = tr.manifest["meta"]["pkg"].as_str().unwrap_or("").to_string();
     let mut r = Res { name: tr.name.clone(), pkg: pkg.clone(), w: tr.w, h: tr.h, hash: 0xcbf29ce484222325, ..Default::default() };
-    let mut enc = Encoder::new(tr.w, tr.h, Config { hist: 4, zstd_level: 3, xform: true, ..Default::default() });
-    if presets {
-        if let Some((_, kv)) = PRESETS.iter().find(|(p, _)| *p == pkg) {
-            for (k, v) in *kv { enc.set_param(k, *v); }
-        }
-    }
+    // 与 host 编码线程同一份配置 / 预设（hj-session::presets）
+    let mut enc = Encoder::new(tr.w, tr.h, hj_session::presets::base_config(4, 3, true));
+    if presets { hj_session::presets::apply_preset(&mut enc, &pkg); }
     let mut dec = Decoder::new(tr.w, tr.h, 4);
     let (mut fid, mut first) = (0u32, true);
     let mut rep = trace::Replay::new(tr);

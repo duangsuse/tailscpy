@@ -4,7 +4,7 @@
 #   ./dev.sh status           各部分状态：host、连接数、当前会话、设备上的其它实例、动画设置
 #   ./dev.sh stop [--force]   停 host（会话关闭时还原 B 的动画设置）；有查看端连着时拒绝，除非 --force
 #   ./dev.sh logs             B 上 host 日志末尾
-# 序列号：B 或 ANDROID_SERIAL，只有一台设备可省略。端口 MM2_PORT（8200）；设备目录 MM2DIR（/data/local/tmp/mm2）。
+# 序列号：B 或 ANDROID_SERIAL，只有一台设备可省略。端口 MM2_PORT（8765）；设备目录 MM2DIR（/data/local/tmp/mm2）。
 # 测试实例：MM2_PORT=8201 MM2DIR=/data/local/tmp/mm2-test ./dev.sh
 # 不碰 mm1（/data/local/tmp/hj、8000/8001）和 huoj（/data/local/tmp/huoj、7701）。zsh 脚本，别用 bash 跑。
 #
@@ -13,7 +13,7 @@
 cd ${0:A:h}
 CMD=${1:-up}; [[ $CMD == --* ]] && CMD=up || shift 2>/dev/null
 BUILD=; FORCE=; for a in $@; do [ $a = --build ] && BUILD=1; [ $a = --force ] && FORCE=1; done
-PORT=${MM2_PORT:-8200}
+PORT=${MM2_PORT:-8765}
 export MM2DIR=${MM2DIR:-/data/local/tmp/mm2}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cache/mm2/target} TMPDIR=${TMPDIR:-$HOME/.cache/mm2/tmp}
 RUN=/tmp/mm2/run; mkdir -p $RUN $CARGO_TARGET_DIR $TMPDIR
@@ -37,7 +37,7 @@ in_use() {
   return 1
 }
 stale() {   # 源码比构建产物新
-  [ -n "$(find codec/src host/src viewer/src viewer/web daemon/src proto/src -type f -newer daemon/out/hj.dex 2>/dev/null | head -1)" ]
+  [ -n "$(find codec/src session/src transport/src host/src viewer/src viewer/web daemon/src proto/src -type f -newer daemon/out/hj.dex 2>/dev/null | head -1)" ]
 }
 urls() {
   local tok=$(cat /tmp/mm2/token.$PORT 2>/dev/null)

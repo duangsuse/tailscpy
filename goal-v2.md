@@ -81,11 +81,15 @@ pub trait Platform: Send {
 - 存 mm2 当前结果为基线文件（`bench/baseline/`），含真机 fps / 延迟（沿用 `mm1-device-20261122.txt` 口径）。
 - **验收**：基线文件入库；重复运行结果相同。
 - **阻塞**：需要真机；测试实例用 `MM2DIR=/data/local/tmp/mm2-test`、端口 8201，不碰 huoj 的 7701。
+- **状态：✔ 完成（2026-12-12，提交 `S0:`）**。代码在 `v2/`（mm2 数据面原样导入）：host 录制器 `v2/session/src/rec.rs`（编码器输入帧 + 时间戳，格式同 e2e 录制器）、`v2/bench`（`hj-bench` 重放：字节 / 帧分布、COPY 命中率、0px 失败、流哈希，`--twice` 校验确定性）、`v2/bench/device.py`（真机多轮基线）。基线入库在 `v2/bench/baseline/`：12 条连续滚动 trace（Settings / NewPipeEnhanced / libchecker × wheel / fling / drag3s / canvas，4615 帧，37.8 MB，COPY 帧 40.3%，**0px 失败 0**，两次重放流哈希相同）；旧步进语料 65708.0 KB（33 ms）/ 44580.2 KB（200 ms）与 mm1 旧基线逐位一致；真机 wheel p50 61.1 ms、scroll 87.4 ms、drag3s 46.2 fps，0px 失败 0。说明见 `v2/bench/README.md`。聊天列表 App 未指定，用 libchecker 顶替。
 
 ### S1 外壳等价重写
 - 按 §3 拆 crate / 模块；传输换 `wtransport` + axum（WS 与 WT 同端口）；Kotlin 按四接口重划。
 - codec 与 proto 逻辑**不改**，只整理公共 API。
 - **验收（全部成立才替换旧实现）**：语料 0px 失败 0；golden bytes 不变；字节 / 帧分布与 S0 基线一致；真机 drag3s fps ≥ 44.6、p50 ≤ 90 ms；`./dev.sh` 一条命令仍可拉起。
+- **状态：✔ 完成（2026-12-12，提交 `S1:`）**。落地结构（`v2/`）：`codec`、`proto`（**未改**）→ `session`（`Host` / 编码线程 / 背压 / 输入 / 统计 / 录制 / 管理端点，只依赖 `Transport`、`Platform` 两个 trait，可用假平台在进程内测）→ `transport`（axum：静态页面 + 管理端点 + `/ws`；wtransport：WebTransport，同端口号，UDP）→ `host`（JNI 薄层 + `KotlinPlatform`，`libhj_host.so`）；Kotlin 按 `Capture` / `Input` / `A11y` / `Settings` 四接口拆成 `Capture.kt`、`Input.kt`、`A11y.kt`、`Settings.kt`（+ `Env.kt` 共享反射句柄）；手写 HTTP / WS / H3 全部删除。
+  验收实测：**语料 0px 失败 0**（12 条 trace + 旧步进语料）；**golden bytes 不变**（`proto` 零改动，`golden_bytes` 过）；**字节 / 帧分布与 S0 基线逐字节一致**（`hj-bench` 在同一批 trace 上重放，`report.md` / `report.json` 与 S0 的 diff 为空，bench 与 host 共用 `session::presets`）；真机（Settings 540x1200，8765，同口径）wheel p50 66.3 ms、scroll 85.0 ms、drag3s fps 中位 45.0（13 轮 41.0–46.3；S0 同口径 46.2，在抖动范围内），0px 失败 0 / 通过 ≥ 600；`./dev.sh` 一条命令拉起（根目录脚本改指向 `v2/`，旧脚本为 `dev-legacy.sh`）。测试：`cargo test --workspace` 全过（含 WebTransport 回环端到端：wtransport 客户端 + 证书 hash 固定 + 0px 校验）、`viewer/test.sh`（真 session + transport + 假平台 + 无头 Chrome）过。
+  与 mm2 的行为差异（均已评估）：① 删除命令管道文件 `pipe_loop`（只服务一个只读层列表，页面走 `Req::Debug`）；② 各实例共用设备上的设置状态目录 `/data/local/tmp/hj-settings`（S1 实测发现：两个实例各存一份“原值”会把动画永久记成 0，已修）；③ WS 写端改为有界队列 + 写任务（队列满 = 链路慢，编码线程在 `blocking_send` 上等，和 TCP 写阻塞同义，在途帧仍由 `MAX_INFLIGHT=3` 限制）；④ 查看器 wasm / `hj.js` 未动（解码仍在主线程，“解码在 Worker”留给后续）。WT 路径只在回环上验证；真机 WT 需要 tailnet / 同网段（S5）。
 
 ### S2 有损图片 + 运动降质
 - A11y 图片矩形提案 → 像素确认（`is_photo`）→ JPEG；有损像素不参与 hash 与校验，登记为唯一 0px 例外。

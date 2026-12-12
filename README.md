@@ -1,5 +1,17 @@
 # 活镜投屏
 
+> **当前主线是 [`v2/`](v2/)（goal-v2 的 S0–S1 已完成，见 [goal-v2.md](goal-v2.md)）**；下面的 rd / host-net / host-adb / 录制器是旧线，保留作参考，脚本改名为 `dev-legacy.sh`。
+>
+> ```sh
+> ./dev.sh                  # 缺产物才构建 → 推到 B → 起 host → adb 转发 → 打印查看页地址；已在跑就复用
+> ./dev.sh keepalive on     # 本机 systemd 定时器每分钟 `dev.sh up`：拔插手机 / adb 重启后自动恢复
+> ./dev.sh status | logs | stop [--force] | --build
+> # 查看页 http://localhost:8765/?t=<令牌>（令牌存 B 的 /data/local/tmp/mm2/token，重启不变，可收藏）
+> cargo test --workspace    # 在 v2/ 下：codec / proto / session / transport（含 WebTransport 回环）
+> v2/viewer/test.sh         # 免真机回归：真 session+transport + 假平台 + 无头 Chrome
+> cargo run --release -p hj-bench -- --twice ~/corpus/trace    # S0 重放评测，见 v2/bench/README.md
+> ```
+
 把 Android 设备（B）上**单个白名单 App** 投到浏览器（A）：A 里点 / 滑 / 返回，B 的画面以单画布回传。目标链路 300–800 KB/s（Tailscale）。
 
 - 规则与总览：[GOAL.md](GOAL.md)（金标准 [IDEA.md](IDEA.md)），任务入口 [doc/90-tasks.md](doc/90-tasks.md)。

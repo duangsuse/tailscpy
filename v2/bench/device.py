@@ -7,7 +7,7 @@
 用法: bench/device.py --port 8765 [--app com.android.settings] [--rounds wheel=5,scroll=5,drag3s=5] [--out bench/baseline/xxx.txt]"""
 import argparse, os, re, statistics as st, subprocess, sys, time
 ap = argparse.ArgumentParser()
-ap.add_argument("--port", type=int, default=int(os.environ.get("MM2_PORT", "8200")))
+ap.add_argument("--port", type=int, default=int(os.environ.get("MM2_PORT", "8765")))
 ap.add_argument("--app", default="com.android.settings")
 ap.add_argument("--rounds", default="wheel=5,scroll=5,drag3s=5")
 ap.add_argument("--note", default="")

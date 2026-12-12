@@ -14,10 +14,10 @@ PORT=${1:-${MM2_MOCK_PORT:-18099}}
 
 echo "== 构建（查看器 wasm + 假 B 端）"
 cargo build --release -p hj-viewer --target wasm32-unknown-unknown 2>&1 | tail -1
-cargo build --release -p hj-viewer --example mock_b 2>&1 | tail -1
+cargo build --release -p hj-transport --example mock_b 2>&1 | tail -1
 # 假 B 端服务的是 viewer/web → 把最新的 wasm 放进去（否则测的是旧构建）
 cp "${CARGO_TARGET_DIR:-target}"/wasm32-unknown-unknown/release/hj_viewer.wasm viewer/web/viewer.wasm
-"${CARGO_TARGET_DIR:-target}"/release/examples/mock_b "$PORT" >/tmp/mm2/mock.log 2>&1 &
+"${CARGO_TARGET_DIR:-target}"/release/examples/mock_b "$PORT" viewer/web >/tmp/mm2/mock.log 2>&1 &
 MOCK=$!
 trap 'kill $MOCK 2>/dev/null || true' EXIT
 for _ in $(seq 1 20); do

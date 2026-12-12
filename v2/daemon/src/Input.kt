@@ -1,0 +1,125 @@
+package hj
+
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.KeyEvent
+import android.view.MotionEvent
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+
+/**
+ * [Input] 的实现：shell 身份经 InputManager 注入，只发往虚拟屏。
+ * 线程：A 发来的原始触摸 / 按键在 Main 的命令泵线程上顺序执行；**命令泵绝不能睡**——
+ * 带时间的手势（点按 / 滑动 / 滚动）在 `gest` 线程上排队执行，滚轮是一根由 `timer` 线程推进的「按住的手指」。
+ * 会注入的方法都加了锁（几个线程共用 `pointers`）。
+ */
+class ShellInput(private val env: ShellEnv, private val cap: Capture, private val a11y: A11y) : Input {
+    private val gest = Executors.newSingleThreadExecutor { Thread(it, "hj-gest").also { t -> t.isDaemon = true } }
+    private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "hj-wheel").also { t -> t.isDaemon = true } }
+
+    private class Ptr(var x: Float, var y: Float)
+    private val pointers = LinkedHashMap<Int, Ptr>()   // id → 位置，按按下顺序（= MotionEvent 的指针序）
+    private var downTime = 0L
+
+    private fun send(e: InputEvent) { env.setDisp.invoke(e, cap.displayId); env.inject.invoke(env.imInst, e, 0); Native.mark(2) }
+
+    private fun motion(action: Int, now: Long) {
+        val n = pointers.size
+        val props = Array(n) { MotionEvent.PointerProperties() }; val coords = Array(n) { MotionEvent.PointerCoords() }
+        pointers.entries.forEachIndexed { i, (id, p) -> props[i].id = id; props[i].toolType = MotionEvent.TOOL_TYPE_FINGER; coords[i].x = p.x; coords[i].y = p.y; coords[i].pressure = 1f; coords[i].size = 1f }
+        val e = MotionEvent.obtain(downTime, now, action, n, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        try { send(e) } finally { e.recycle() }
+    }
+
+    @Synchronized override fun touch(id: Int, phase: Int, x: Float, y: Float) {
+        if (cap.displayId < 0) return
+        val now = SystemClock.uptimeMillis()
+        when (phase) {
+            0 -> {
+                if (pointers.isEmpty()) downTime = now
+                pointers[id] = Ptr(x, y)
+                val idx = pointers.keys.indexOf(id)
+                motion(if (pointers.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), now)
+            }
+            1 -> { val p = pointers[id] ?: return; p.x = x; p.y = y; motion(MotionEvent.ACTION_MOVE, now) }
+            else -> {
+                a11y.poke()   // 抬手/取消之后页面可能已经跳转：异步查一次 Activity 栈深度
+                val p = pointers[id] ?: return; p.x = x; p.y = y
+                val idx = pointers.keys.indexOf(id)
+                val act = if (phase == 3) MotionEvent.ACTION_CANCEL else if (pointers.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+                motion(act, now); pointers.remove(id)
+            }
+        }
+    }
+
+    @Synchronized override fun key(code: Int, down: Boolean) {
+        if (cap.displayId < 0) return
+        val now = SystemClock.uptimeMillis()
+        val e = KeyEvent(now, now, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, 0, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD)
+        send(e)
+        if (!down) a11y.poke()
+    }
+
+    override fun later(f: () -> Unit) = gest.execute { try { f() } catch (e: Throwable) { log("手势出错: $e") } }
+
+    // ───────── 滚轮 = 一根按住的手指 ─────────
+    // 每个滚轮事件只累加目标位移（立刻返回）；8ms 一次的定时器让手指追赶目标（每步取剩余的 40%，至少 1px），
+    // 所以大格的滚轮也是几帧平滑移动，而不是一次跳一百像素。80ms 没有新滚轮就抬手（此时没有速度，不会 fling）。
+    // 手指要出屏时发 CANCEL 并从起点重新按下（CANCEL 不会触发 fling）。
+    private val WHEEL_ID = 20
+    private var wheelDown = false
+    private var wheelX0 = 0f; private var wheelY0 = 0f   // 起点（重新按下的位置）
+    private var wheelX = 0f; private var wheelY = 0f     // 手指现在的位置
+    private var remX = 0f; private var remY = 0f         // 还没走完的位移
+    private var lastWheel = 0L
+    private var wheelTick: ScheduledFuture<*>? = null
+
+    @Synchronized override fun wheel(x: Float, y: Float, dx: Float, dy: Float) {
+        if (cap.displayId < 0) return
+        if (!wheelDown) {
+            wheelX0 = x; wheelY0 = y; wheelX = x; wheelY = y; remX = 0f; remY = 0f
+            touch(WHEEL_ID, 0, x, y); wheelDown = true
+            wheelTick = timer.scheduleAtFixedRate({ try { wheelStep() } catch (e: Throwable) { log("滚轮出错: $e") } }, 8, 8, TimeUnit.MILLISECONDS)
+        }
+        remX -= dx; remY -= dy; lastWheel = SystemClock.uptimeMillis()
+    }
+
+    @Synchronized private fun wheelStep() {
+        if (!wheelDown) return
+        if (remX == 0f && remY == 0f) {
+            if (SystemClock.uptimeMillis() - lastWheel > 80) {
+                touch(WHEEL_ID, 2, wheelX, wheelY); wheelDown = false; wheelTick?.cancel(false); wheelTick = null
+            }
+            return
+        }
+        fun part(r: Float) = if (kotlin.math.abs(r) <= 1f) r else (r * 0.4f).let { if (kotlin.math.abs(it) < 1f) kotlin.math.sign(r) else it }
+        val sx = part(remX); val sy = part(remY)
+        val nx = wheelX + sx; val ny = wheelY + sy
+        val m = 16f
+        if (nx < m || ny < m || nx > cap.width - m || ny > cap.height - m) {
+            touch(WHEEL_ID, 3, wheelX, wheelY)   // 出屏：取消（不 fling），回起点重新按
+            wheelX = wheelX0; wheelY = wheelY0
+            touch(WHEEL_ID, 0, wheelX, wheelY)
+            return
+        }
+        remX -= sx; remY -= sy; wheelX = nx; wheelY = ny
+        touch(WHEEL_ID, 1, nx, ny)
+    }
+
+    override fun back() { key(KeyEvent.KEYCODE_BACK, true); key(KeyEvent.KEYCODE_BACK, false) }
+
+    override fun tap(x: Float, y: Float) { touch(0, 0, x, y); Thread.sleep(30); touch(0, 2, x, y) }
+
+    /** 手指按住逐步移动，最后停一下再抬起（不 fling）；步长 ≈ 一帧。 */
+    override fun drag(x0: Float, y0: Float, x1: Float, y1: Float, ms: Int) {
+        val steps = (ms / 16).coerceAtLeast(2)
+        touch(0, 0, x0, y0)
+        for (i in 1..steps) { Thread.sleep((ms / steps).toLong()); touch(0, 1, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps) }
+        Thread.sleep(60)
+        touch(0, 2, x1, y1)
+    }
+
+    @Synchronized override fun reset() { pointers.clear(); wheelDown = false; wheelTick?.cancel(false); wheelTick = null }
+}

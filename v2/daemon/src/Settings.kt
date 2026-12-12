@@ -8,16 +8,16 @@ import java.io.File
  * 最后一个释放的实例才恢复。正常关闭、进程退出（SIGTERM）都会释放；被 SIGKILL 的实例其文件会残留，下次同端口启动时清掉。
  * 手动恢复：rm -r $MM2DIR/anim.users; settings put global window_animation_scale 1.0（transition_animation_scale、animator_duration_scale 同理）。
  */
-class Anim(port: Int, dir: File) {
+class GlobalSettings(port: Int, dir: File) : Settings {
     private val keys = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale", "disable_window_blurs")
     private val saved = File(dir, "anim.saved")
     private val users = File(dir, "anim.users")
     private val me = File(users, port.toString())
     var on = false; private set
 
-    init { users.mkdirs(); if (me.exists()) { log("上次异常退出，释放残留的动画占用"); release() } }
+    init { dir.mkdirs(); users.mkdirs(); if (me.exists()) { log("上次异常退出，释放残留的动画占用"); release() } }
 
-    fun disable() {
+    override fun disable() {
         if (on) return
         if (!saved.exists()) {   // 已有 saved = 别的实例已经关了动画，只登记占用，不覆盖原值
             val orig = keys.map { it + "=" + sh("settings get global $it").let { v -> if (v == "null" || v.isEmpty()) "-" else v } }
@@ -30,7 +30,7 @@ class Anim(port: Int, dir: File) {
     }
 
     /** 释放；我是最后一个用户才真正恢复。 */
-    fun restore() = release()
+    override fun restore() = release()
 
     private fun release() {
         me.delete(); on = false
