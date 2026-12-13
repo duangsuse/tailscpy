@@ -14,10 +14,11 @@ def snap():
     b = dict(l.strip().split(": ", 1) for l in sh("dumpsys battery | grep -E 'temperature|level'").splitlines() if ": " in l)   # 一次 adb 往返
     return {"daily_frames": d.get("frames"), "daily_inputs": d.get("inputs"), "temp": b.get("temperature"), "level": b.get("level"), "t": time.time()}
 cnt = {}
+START = int(os.environ.get("CMP_START", "0"))   # 同一目录分多次调用时的序号偏移
 for spec in plan:
     app, sc, n = spec.split(":")
     for i in range(int(n)):
-        k_ = (app, sc); cnt[k_] = cnt.get(k_, 0) + 1
+        k_ = (app, sc); cnt[k_] = cnt.get(k_, START) + 1
         tag = f"{app.split('.')[-1]}-{sc}-{cnt[k_]}"; d = os.path.join(out, tag); os.makedirs(d, exist_ok=True)
         pre = snap()
         env = dict(os.environ, HJ_URL_EXTRA="&trace=1", MM2_PORT=str(port))
