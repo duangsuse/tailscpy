@@ -506,7 +506,7 @@ fn press_highlight_before_page_change_still_counts_as_stable() {
     assert!(back.stat.pool_rows as usize >= H / 2 && back.ops.len() < 8_000, "返回应大部分贴池（高亮块把贴池段切开，残差要补；整页重发约 66KB），实际 {} 行 {} 字节", back.stat.pool_rows, back.ops.len());
 }
 
-// ───────────── 多位移 / 滚动画布 / 长截图 / 运行时参数 ─────────────
+// ───────────── 多位移 / 滚动画布 / 运行时参数 ─────────────
 
 /// 页眉固定；上半区与下半区是两块内容，各自滚动（折叠标题栏 + 列表、分屏的缩影）。
 fn split_screen(a: usize, b: usize) -> Vec<u32> {
@@ -584,28 +584,6 @@ fn canvas_survives_direction_changes() {
         rt(&mut e, &mut d, screen(off as usize));
     }
     assert!(e.pool_stats().spans > 0);
-}
-
-#[test]
-fn long_shot_stitches_scrolled_content() {
-    let mut e = Encoder::new(W, H, Config::default());
-    let mut d = Decoder::new(W, H, 4);
-    let mut t = 0;
-    let off0 = 1000;
-    rt(&mut e, &mut d, screen(off0)).unwrap();
-    let down = scroll_burst(&mut e, &mut d, &mut t, off0, off0 + 500, 25);
-    assert!(down.0 > 0);
-    // 回头滚一点：已经见过的不会再登记，长截图仍是连续的一整页
-    scroll_burst(&mut e, &mut d, &mut t, off0 + 500, off0 + 300, 20);
-    let ls = e.long_shot().expect("滚动过");
-    assert_eq!((ls.top, ls.bottom, ls.gap), (56, 0, 0));
-    assert_eq!(ls.h, 56 + (500 + H - 56), "页眉 + 从起点到最远处的全部内容");
-    for i in 0..ls.content {
-        let mut want = vec![0u32; W];
-        page_row(off0 + 56 + i, &mut want);
-        let got = &ls.px[(ls.top + i) * W..(ls.top + i + 1) * W];
-        assert!(got[..W - 8] == want[..W - 8], "长截图第 {i} 行与真实页面不同");
-    }
 }
 
 #[test]
@@ -825,6 +803,17 @@ fn lossy_photo_only_and_mirror_hash() {
     assert_eq!(dec.hash(), r.hash);
     check(&dec, &photo_screen(60));
     assert!(enc.enc(hjvc::Input::Refine).0.is_none());
+    let exact = enc.enc(hjvc::Input::Exact).0.expect("q85 仍有误差");
+    assert_eq!(dec.dec(&exact).unwrap(), photo_screen(60));
+    assert_eq!(dec.hash(), exact.hash);
+    assert!(enc.enc(hjvc::Input::Exact).0.is_none());
+    for off in [48, 60, 24] {
+        let truth = photo_screen(off);
+        let frame = enc.enc(truth.clone()).0.unwrap();
+        dec.dec(&frame).unwrap();
+        if let Some(fix) = enc.enc(hjvc::Input::Exact).0 { dec.dec(&fix).unwrap(); }
+        assert_eq!(dec.fb(), truth);
+    }
     // 关掉能力：同样的画面全无损
     let mut enc = Encoder::new(W, H, Config { lossy_q: 60, ..Config::default() });
     let (e, _) = enc.enc(photo_screen(0));

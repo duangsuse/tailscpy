@@ -561,7 +561,6 @@ dependencies = [
  "flate2",
  "hj-proto",
  "hjvc",
- "png",
 ]
 
 [[package]]

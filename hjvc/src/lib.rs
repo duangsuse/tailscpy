@@ -11,18 +11,16 @@ pub use dec::render_shift;
 mod enc;
 mod hash;
 mod ops;
-pub mod tile;
 pub mod xform;
 
 pub use dec::Decoder;
 #[cfg(feature = "enc")]
-pub use enc::{Config, Encoded, Encoder, FrameStat, LongShot, Param, PoolInfo, Snapshot};
+pub use enc::{Config, Encoded, Encoder, FrameStat, Param, PoolInfo, Snapshot};
 pub mod jpeg;
 #[cfg(feature = "enc")]
 pub mod lossy;
 pub use hash::{frame_hash, hash64};
 pub use ops::{DecodeError, op};
-pub use tile::{Tile, TileMap};
 
 /// 合成层表（调试用）。归属 = 「最后一次写这个像素的操作」。idx 稳定，只增不改。
 pub mod layer {

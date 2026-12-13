@@ -52,18 +52,13 @@ impl Session {
     pub(crate) fn poke(&self, host: &Host) {
         self.poke.store(true, Release);
         host.cap.wake();
-        // 编码线程可能正卡在背压等待里（A 还没确认的帧太多）：也要叫醒，否则 Resync / 调参永远处理不到
+        // 编码线程可能正卡在背压等待里（A 还没确认的帧太多）：也要叫醒，否则 Resync / 图层统计永远处理不到
         self.ack.1.notify_all();
     }
 }
 
-enum Dbg {
-    /// 只读层列表。
-    List,
-}
-
 struct DebugReq {
-    cmd: Dbg,
+    cmd: DebugCmd,
     conn: Arc<Conn>,
     rid: Rid,
 }
@@ -93,27 +88,12 @@ impl Conn {
     }
 }
 
-/// 调试面板的运行时调参（`GET/POST /tune`）：参数表由编码线程发布，改动经 `pending` 交给编码线程应用，`saved` 让新会话沿用。
-#[derive(Default)]
-pub(crate) struct Tune {
-    pub(crate) params: Vec<hjvc::Param>,
-    pub(crate) pending: Vec<(String, f64)>,
-    /// 全局参数（所有 App 通用）。
-    pub(crate) saved: Vec<(String, f64)>,
-    pub(crate) want_shot: bool,
-    /// 长截图结果：None = 还在等编码线程；Some(None) = 没有（还没滚动过）。
-    pub(crate) shot: Option<Option<Vec<u8>>>,
-    /// B 端长截图里"没记住"的行数（黑带），随图片一起告诉页面
-    pub(crate) shot_gap: Option<usize>,
-}
-
 pub struct Host {
     pub cfg: Config,
     pub(crate) platform: Arc<dyn Platform>,
     pub cap: Capture,
     pub marks: Arc<Marks>,
     pub stats: Mutex<Stats>,
-    pub(crate) tune: Mutex<Tune>,
     pub(crate) conn: Mutex<Option<Arc<Conn>>>,
     next_conn: AtomicU64,
     next_sid: AtomicU32,
@@ -145,7 +125,6 @@ impl Host {
             cap: Capture::new(marks.clone()),
             marks,
             stats: Mutex::new(Stats::default()),
-            tune: Mutex::new(Tune::default()),
             conn: Mutex::new(None),
             next_conn: AtomicU64::new(1),
             next_sid: AtomicU32::new(1),
@@ -285,10 +264,7 @@ impl Host {
                     conn.send_ctl(&ServerMsg::Res { rid, res: fail(ErrCode::NoSession, "没有会话") });
                     return true;
                 };
-                let cmd = match d {
-                    DebugCmd::List => Dbg::List,
-                };
-                s.debug.lock().unwrap().push_back(DebugReq { cmd, conn: conn.clone(), rid });
+                s.debug.lock().unwrap().push_back(DebugReq { cmd: d, conn: conn.clone(), rid });
                 s.poke(self);
                 true
             }
@@ -429,24 +405,6 @@ impl Host {
             Up::Miss(_) => {}
         }
     }
-
-    /// 当前会话（给 admin 用）。
-    pub(crate) fn current_session(&self) -> Option<Arc<Session>> {
-        self.conn.lock().unwrap().as_ref().and_then(|c| c.sess.lock().unwrap().clone())
-    }
-
-    /// 只发布编码器实际应用的值，不再重建基于包名的参数表。
-    pub(crate) fn tune_json(&self) -> String {
-        let t = self.tune.lock().unwrap();
-        let ps: Vec<String> = t.params
-            .iter()
-            .map(|p| {
-                let val = p.val;
-                format!("{{\"key\":{:?},\"label\":{:?},\"group\":{:?},\"val\":{},\"min\":{},\"max\":{},\"step\":{}}}", p.key, p.label, p.group, val, p.min, p.max, p.step)
-            })
-            .collect();
-        format!("{{\"params\":[{}]}}", ps.join(","))
-    }
 }
 
 // ───────────── 编码线程 ─────────────
@@ -457,7 +415,7 @@ struct Pump<'a> {
     s: &'a Arc<Session>,
     enc: Encoder,
     fid: u32,
-    last_enc: Instant,
+    changed: Option<Instant>,
     /// 下一帧最早可以开始编码的时刻（帧率上限）。按**开始编码**的节拍推进：每取一帧 +1 个间隔，
     /// 但不早于“这帧开始 + 半个间隔”（来晚了不攒额度）。平均帧率严格 ≤ 上限，又能吃下采集抖动。
     /// 旧做法按编码**结束** + 间隔算：每帧周期 = 编码耗时 + 间隔，再被 60 Hz 采集量化成 2 个 vsync
@@ -471,9 +429,9 @@ struct Pump<'a> {
 impl Pump<'_> {
     /// 发一条帧消息并记统计。返回 false = 连接已断。
     fn send(&mut self, e: Option<hjvc::Encoded>, flags: u8, cap_at: Instant, t_enc: Instant) -> bool {
-        self.last_enc = Instant::now();
-        let enc_us = (self.last_enc - t_enc).as_micros() as u32;
+        let enc_us = t_enc.elapsed().as_micros() as u32;
         let Some(e) = e else { return true };
+        if !e.stat.refine { self.changed = Some(t_enc); }
         let flags = flags | if e.reset { fmsg::RESET } else { 0 };
         let (ops, hash, st, origin, epoch) = (e.ops, e.hash, e.stat, e.origin, e.epoch);
         let s = self.s;
@@ -508,10 +466,8 @@ impl Pump<'_> {
             }
         }
         let pool = self.enc.pool_stats();
-        let segments = self.enc.canvas_segments();
         let mut stats = self.host.stats.lock().unwrap();
         stats.pool = pool;
-        stats.segments = segments;
         stats.frame(FrameRec {
             fid,
             t_us: now,
@@ -528,27 +484,6 @@ impl Pump<'_> {
         true
     }
 
-    /// 应用调试面板排队的参数改动、做长截图，并发布最新参数表。
-    fn apply_tune(&mut self) {
-        let (pending, want) = {
-            let mut t = self.host.tune.lock().unwrap();
-            (std::mem::take(&mut t.pending), std::mem::take(&mut t.want_shot))
-        };
-        for (k, v) in pending {
-            if self.enc.set_hint(hjvc::Hint::Param(&k, v)) {
-                eprintln!("[hj] 调参 {k} = {v}");
-            }
-        }
-        let gap = want.then(|| self.enc.long_shot().map(|l| l.gap)).flatten();
-        let shot = want.then(|| self.enc.long_shot().and_then(|l| long_shot_png(&l).ok()));
-        let mut t = self.host.tune.lock().unwrap();
-        if shot.is_some() {
-            t.shot = shot;
-            t.shot_gap = gap;
-        }
-        t.params = self.enc.params();
-    }
-
     fn layer_list(&self) -> Vec<LayerInfo> {
         let snap = self.enc.snapshot();
         let counts = snap.counts();
@@ -563,47 +498,49 @@ impl Pump<'_> {
             .collect()
     }
 
+    fn refine(&mut self, now: Instant, end: Instant) -> bool {
+        let input = if now >= end {
+            self.changed = None;
+            hjvc::Input::Exact
+        } else {
+            hjvc::Input::Refine
+        };
+        let e = self.enc.enc(input).0;
+        self.send(e, 0, now, now)
+    }
+
     /// 处理调试命令队列。
     fn debug(&mut self) {
         loop {
             let Some(req) = self.s.debug.lock().unwrap().pop_front() else { return };
             let res: Result<Res, Failure> = match req.cmd {
-                Dbg::List => Ok(Res::LayerList(self.layer_list())),
+                DebugCmd::List => Ok(Res::LayerList(self.layer_list())),
+                DebugCmd::Quality(q @ (0 | 40 | 60 | 85)) => {
+                    self.enc.set_hint(hjvc::Hint::Param("lossy_q", q as f64));
+                    // 清除可能仍带误差的池与历史引用，切换后每一帧都必须无损。
+                    if q == 0 && self.fid != 0 { self.s.resync.store(true, Release); }
+                    Ok(Res::Ok)
+                }
+                DebugCmd::Quality(_) => fail(ErrCode::BadRequest, "不支持的质量档位"),
             };
             req.conn.send_ctl(&ServerMsg::Res { rid: req.rid, res });
         }
     }
 }
 
-fn long_shot_png(l: &hjvc::LongShot) -> Result<Vec<u8>, png::EncodingError> {
-    let mut out = Vec::new();
-    let mut e = png::Encoder::new(&mut out, l.w as u32, l.h as u32);
-    e.set_color(png::ColorType::Rgba);
-    e.set_depth(png::BitDepth::Eight);
-    e.set_compression(png::Compression::Fast);
-    e.write_header()?.write_image_data(hjvc::as_bytes(&l.px))?;
-    Ok(out)
-}
-
 impl Host {
     fn encode_loop(self: &Arc<Self>, conn: &Arc<Conn>, s: &Arc<Session>) {
         let srv = self;
-        let mut layer_tick = 0u32;
         // 图片类字面量的可逆变换要客户端支持（握手时声明 Lit::ZstdXform）
         let (xform, delta, jpeg) = {
             let caps = conn.lit_caps.lock().unwrap();
             (caps.contains(&Lit::ZstdXform), caps.contains(&Lit::ZstdDelta), caps.contains(&Lit::Jpeg))
         };
         let cfg = hjvc::Config { hist: srv.cfg.hist, zstd_level: srv.cfg.zstd_level,
-            xform, delta_lit: delta, jpeg_ok: jpeg, ..Default::default() };
+            xform, delta_lit: delta, jpeg_ok: jpeg, refine_q: 0, ..Default::default() };
         let enc = Encoder::new(s.w, s.h, cfg);
         let interval = Duration::from_micros(1_000_000 / s.fps as u64);
-        let mut p = Pump { host: srv, conn, s, enc, fid: 0, last_enc: Instant::now() - interval, next_at: Instant::now(), fm: FrameMarks::default(), enc_start: 0 };
-        {
-            let mut t = srv.tune.lock().unwrap();
-            t.pending = t.saved.clone();
-        }
-        p.apply_tune();
+        let mut p = Pump { host: srv, conn, s, enc, fid: 0, changed: None, next_at: Instant::now(), fm: FrameMarks::default(), enc_start: 0 };
         if let Some((d, sc)) = srv.rec_pending.lock().unwrap().take() {
             match srv.start_rec(d, &sc, s.w, s.h, &s.pkg) {
                 Ok(()) => eprintln!("[hj] 开始录制语料"),
@@ -621,7 +558,7 @@ impl Host {
             {
                 let mut g = s.ack.0.lock().unwrap();
                 let t_wait = Instant::now();
-                // 被 poke 叫醒（A 请求整屏重发 / 调参）要跳出去处理：A 在等 RESET 时会丢掉在途帧、不再确认，
+                // 被 poke 叫醒（A 请求整屏重发 / 图层统计）要跳出去处理：A 在等 RESET 时会丢掉在途帧、不再确认，
                 // 只等确认就是死锁（画面永久冻住）
                 while s.sent_fid.load(Acquire).saturating_sub(s.shown_fid.load(Acquire)) >= MAX_INFLIGHT && !s.stop.load(Acquire) && !s.poke.load(Acquire) {
                     g = s.ack.1.wait_timeout(g, Duration::from_millis(50)).unwrap().0;
@@ -639,7 +576,6 @@ impl Host {
             }
             // 2. 被叫醒：调试命令、A 请求重发整屏（镜像里的当前画面整屏重发，带 RESET 标志）
             if s.poke.swap(false, AcqRel) {
-                p.apply_tune();
                 p.debug();
                 if s.resync.swap(false, AcqRel) {
                     // A 在等 RESET 时丢掉的在途帧不会再确认：在途计数清零
@@ -653,16 +589,16 @@ impl Host {
                 }
                 continue;
             }
-            // S2：有损区还没补发高质量 → 静止 refine_ms 后醒来补发
-            let idle = p.enc.refine_due().map(|ms| p.last_enc + Duration::from_millis(ms));
+            // 两个截止时间都从最后一次源像素变化算起；重复采集和 q85 不续期。
+            let exact = p.changed.filter(|_| jpeg).map(|t| t + Duration::from_secs(1));
+            let idle = exact.map(|end| p.enc.refine_due().map_or(end, |ms| {
+                (p.changed.unwrap() + Duration::from_millis(ms)).min(end)
+            }));
             let (seq, at, fm) = match srv.cap.take(last_seq, &mut spare, &s.stop, &s.poke, p.next_at, idle) {
                 Take::Frame(seq, at, fm) => (seq, at, fm),
                 Take::Idle => {
                     let t = Instant::now();
-                    let e = p.enc.enc(hjvc::Input::Refine).0;
-                    if !p.send(e, 0, t, t) {
-                        break;
-                    }
+                    if !p.refine(t, exact.unwrap()) { break; }
                     continue;
                 }
                 Take::Wake | Take::Stop => continue,
@@ -685,19 +621,12 @@ impl Host {
             // None（画面还是全黑，没有任何要发的）不消耗“首帧”：下一条有操作的消息仍须清掉上个会话的像素
             let flags = if first && e.is_some() { fmsg::RESET } else { 0 };
             first &= e.is_none();
+            let unchanged = e.is_none();
             let ok = p.send(e, flags, at, t_enc);
             p.fm = FrameMarks::default();
-            if !ok {
-                break;
-            }
-            // 只读层列表定期刷新（页面左上角那份）：每 ~0.5 秒推一次，
-            // 否则只在开面板时拿一次，数字会是"还没编码任何帧"的 0。
-            layer_tick += 1;
-            if layer_tick >= 30 {
-                layer_tick = 0;
-                let list = p.layer_list();
-                conn.send_ctl(&ServerMsg::Res { rid: 0, res: Ok(Res::LayerList(list)) });
-            }
+            if !ok { break; }
+            // 连续收到相同帧时 take 可能一直不返回 Idle。
+            if unchanged && idle.is_some_and(|d| t_enc >= d) && !p.refine(t_enc, exact.unwrap()) { break; }
         }
         srv.stop_rec();
         eprintln!("[hj] 编码线程结束（会话 {}）", s.sid);

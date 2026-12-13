@@ -67,13 +67,13 @@ impl Encoder {
         (!self.refined && self.cfg.refine_q > 0 && self.mirror.is_some()).then_some(self.cfg.refine_ms)
     }
 
-    pub(crate) fn refine(&mut self) -> Option<Encoded> {
-        if self.refined || self.cfg.refine_q == 0 || self.mirror.is_none() {
+    pub(crate) fn refine(&mut self, exact: bool) -> Option<Encoded> {
+        if !exact && self.refine_due().is_none() {
             return None;
         }
         self.refined = true;
         let (w, h) = (self.w, self.h);
-        let m = self.mirror.as_mut().unwrap();
+        let m = self.mirror.as_ref()?;
         let top = self.hist.back().unwrap();
         let cur = &top.px;
         if m.fb() == &cur[..] {
@@ -91,6 +91,10 @@ impl Encoder {
             }
             for x in 0..w {
                 if a[x] != b[x] {
+                    if exact {
+                        err[(y / crate::lossy::BLK) * bw + x / crate::lossy::BLK] = 1;
+                        continue;
+                    }
                     let (p, q) = (rgb_of(a[x]), rgb_of(b[x]));
                     let e: i32 = (0..3).map(|k| (p[k] as i32 - q[k] as i32).pow(2)).sum();
                     err[(y / crate::lossy::BLK) * bw + x / crate::lossy::BLK] += e as u64;
@@ -98,15 +102,25 @@ impl Encoder {
             }
         }
         let lim = self.cfg.refine_mse as u64 * 3 * (crate::lossy::BLK * crate::lossy::BLK) as u64;
-        let diff: Vec<bool> = err.iter().map(|&e| e > lim).collect();
-        let rects = crate::lossy::block_components(&diff, bw, bh, w, h);
+        let diff: Vec<bool> = err.iter().map(|&e| if exact { e != 0 } else { e > lim }).collect();
         let mut ops = Vec::new();
         let mut stat = FrameStat::default();
-        for r in rects {
-            lit_jpeg(&mut ops, &mut self.rgb, cur, w, r, self.cfg.refine_q);
-            stat.lossy_px += (r[2] * r[3]) as u64;
+        if exact {
+            // 不用照片分类或 MSE 门槛；只覆盖仍有误差的块，包括历史引用搬回的旧误差。
+            const B: usize = crate::lossy::BLK;
+            for [x, y, rw, rh] in crate::lossy::block_runs(&diff, bw, bh) {
+                let r = [x * B, y * B, (rw * B).min(w - x * B), (rh * B).min(h - y * B)];
+                super::residual::lit_patch(&mut ops, &mut self.rgb, &mut self.zs, cur, w, r, self.cfg.xform);
+            }
+            stat.bytes[layer::LIT_IMG as usize] = ops.len() as u32;
+        } else {
+            for r in crate::lossy::block_components(&diff, bw, bh, w, h) {
+                lit_jpeg(&mut ops, &mut self.rgb, cur, w, r, self.cfg.refine_q);
+                stat.lossy_px += (r[2] * r[3]) as u64;
+            }
+            stat.bytes[layer::LOSSY as usize] = ops.len() as u32;
         }
-        stat.bytes[layer::LOSSY as usize] = ops.len() as u32;
+        if ops.is_empty() { return None; }
         stat.refine = true;
         let (o, epoch) = (top.o, self.epoch);
         // 真值没变：历史环再压一份同样的画面（A 那边也会多一帧历史），FRAME_REF 的回溯距离两边一致

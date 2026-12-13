@@ -157,11 +157,9 @@ pub struct Encoded {
     /// 这一帧画面的整帧哈希 `frame_hash`（A 端应用后 `Decoder::hash()` 应得到同一个值）。
     pub hash: u64,
     pub stat: FrameStat,
-    /// **内容坐标**：本帧屏幕第 0 行对应内容空间的第几行。两端据此维护同一张 tile 地图
-    /// （长截图 = 内容空间；滚动 = 原点变化）。
+    /// 屏幕第 0 行对应的内容坐标。
     pub origin: i64,
-    /// **内容空间代号**：换页（内容坐标重置）时递增。A 端发现代号变了就清掉自己的地图，
-    /// 否则两个坐标系的行会混在一起，长截图就不准了。
+    /// 内容空间代号，换页时递增。
     pub epoch: u32,
 }
 
@@ -309,9 +307,7 @@ impl Encoder {
 
     /// A 丢了帧缓冲：镜像回到全黑，下一帧整屏重发。
     ///
-    /// 注意：这里把内容坐标**清零**（canvas 回到原点 0）= 换了一个内容空间，
-    /// 所以 epoch 必须递增 —— 否则 A 端会以为"还是同一个内容空间"，
-    /// 把旧内容行和新内容行混在一张地图里（长截图就会错位）。
+    /// 内容坐标清零，递增 epoch 让解码端清除旧滚动带。
     pub(crate) fn reset(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         self.hist.clear();
@@ -342,12 +338,6 @@ impl Encoder {
     pub fn pool_stats(&self) -> PoolInfo {
         let ext = self.canvas.extent().map_or(0, |(a, b)| (b - a) as usize);
         PoolInfo { strips: self.pool.strips.len(), bytes: self.pool.bytes, limit: self.cfg.pool_bytes, spans: self.canvas.spans.len(), extent: ext, origin: self.canvas.o }
-    }
-
-    /// **tile 地图（B 端侧）**：内容空间里登记过的条带段 —— (起始内容行, 行数, 条带 id)。
-    /// 这就是 B 端滚动缓存的内部状态；A 端维护同一张地图（`hjvc::TileMap`）。
-    pub fn canvas_segments(&self) -> Vec<(i64, u32, u64)> {
-        self.canvas.spans.iter().map(|(&s, sp)| (s, sp.n, sp.id)).collect()
     }
 
     pub fn size(&self) -> (usize, usize) {
@@ -766,39 +756,6 @@ impl Encoder {
         commit(hist, cfg.hist, canvas.o, *epoch, cur, hash, cur_full, cur_rows, cur_cells, ops, stat)
     }
 
-    /// 长截图：最近一次滚动的区域里，画布见过的全部内容（含当前屏幕）。没滚动过返回 None。
-    pub fn long_shot(&self) -> Option<LongShot> {
-        let (w, h) = (self.w, self.h);
-        let (lo, hi) = self.canvas.band;
-        if hi <= lo || self.canvas.spans.is_empty() {
-            return None;
-        }
-        let cur = self.hist.back().unwrap();
-        let o = self.canvas.o;
-        let (mut a, mut b) = self.canvas.extent()?;
-        a = a.min(lo as i64 + o);
-        b = b.max(hi as i64 + o);
-        let n = (b - a) as usize;
-        let mut px = vec![BLACK; (lo + n + (h - hi)) * w];
-        px[..lo * w].copy_from_slice(&cur.px[..lo * w]);
-        let mut known = vec![false; n];
-        for (&start, sp) in &self.canvas.spans {
-            let Some(st) = self.pool.strips.get(&sp.id) else { continue };
-            for k in 0..sp.n as usize {
-                let i = (start - a) as usize + k;
-                px[(lo + i) * w..(lo + i + 1) * w].copy_from_slice(&st.px[(sp.sr as usize + k) * w..(sp.sr as usize + k + 1) * w]);
-                known[i] = true;
-            }
-        }
-        for r in lo..hi {
-            let i = (r as i64 + o - a) as usize;
-            px[(lo + i) * w..(lo + i + 1) * w].copy_from_slice(&cur.px[r * w..(r + 1) * w]);
-            known[i] = true;
-        }
-        px[(lo + n) * w..].copy_from_slice(&cur.px[hi * w..]);
-        Some(LongShot { w, h: lo + n + (h - hi), px, top: lo, content: n, bottom: h - hi, gap: known.iter().filter(|&&k| !k).count() })
-    }
-
     // ───────────── 合成层调试 ─────────────
 
     /// 当前 A 屏上的画面、每像素归属与哈希。
@@ -806,19 +763,6 @@ impl Encoder {
         let e = self.hist.back().unwrap();
         Snapshot { w: self.w, h: self.h, px: e.px.clone(), own: self.own.clone(), hash: e.hash }
     }
-}
-
-/// 长截图：把当前画面的页眉/页脚和画布里按内容坐标拼起来的滚动内容叠成一张高图。
-pub struct LongShot {
-    pub w: usize,
-    pub h: usize,
-    pub px: Vec<u32>,
-    /// 页眉行数（固定在顶部）、内容行数、页脚行数。
-    pub top: usize,
-    pub content: usize,
-    pub bottom: usize,
-    /// 内容里没见过（空洞，填黑）的行数。
-    pub gap: usize,
 }
 
 pub struct Snapshot {

@@ -291,6 +291,8 @@ pub enum Resync {
 pub enum DebugCmd {
     /// 列出合成层（**只读**：没有开关、没有导出、没有归属）。
     List,
+    /// 仅本会话的运动照片质量；0 全无损。
+    Quality(u8),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

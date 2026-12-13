@@ -67,27 +67,6 @@ struct Client {
     s: TcpStream,
 }
 
-/// 简单 HTTP POST（表单在 query 里）：读头部到 \r\n\r\n，再按 Content-Length 读正文。
-fn http_post(port: u16, path: &str) -> String {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    s.write_all(format!("POST {path} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
-    let mut buf = Vec::new();
-    let mut b = [0u8; 1];
-    while !buf.ends_with(b"\r\n\r\n") {
-        s.read_exact(&mut b).unwrap();
-        buf.push(b[0]);
-    }
-    let head = String::from_utf8_lossy(&buf).to_string();
-    let len: usize = head
-        .lines()
-        .find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("content-length")).map(|(_, v)| v.trim().parse().unwrap()))
-        .unwrap_or(0);
-    let mut body = vec![0u8; len];
-    s.read_exact(&mut body).unwrap();
-    String::from_utf8_lossy(&body).into_owned()
-}
-
 /// 简单 HTTP GET：读头部到 \r\n\r\n，再按 Content-Length 读正文。
 fn http_get(port: u16, path: &str) -> Vec<u8> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -311,6 +290,10 @@ fn open(c: &mut Client, _srv: &Arc<Host>) -> (Sid, ()) {
 /// 喂一帧并把收到的帧都应用到解码器，直到收到至少一帧。
 fn feed(c: &mut Client, srv: &Host, dec: &mut Decoder, sid: Sid, f: &[u32]) {
     submit(srv, f, 0);
+    receive_frame(c, dec, sid);
+}
+
+fn receive_frame(c: &mut Client, dec: &mut Decoder, sid: Sid) {
     let (t, b) = loop {
         let (t, b) = c.recv();
         if t == wire::stream::FRAMES {
@@ -421,71 +404,6 @@ fn layer_list_is_read_only() {
     let _ = kt;
 }
 
-/// 调参只接受显式全局写入；`/tilemap` 给出 B 端 tile 地图的状态。
-#[test]
-fn global_tuning_and_tilemap() {
-    let port = 18744;
-    let (srv, _m) = start(port);
-    let mut c = Client::connect(port);
-    let (sid, kt) = open(&mut c, &srv);
-    let mut dec = Decoder::new(W, H, 4);
-    feed(&mut c, &srv, &mut dec, sid, &screen(0));
-
-    let tok: String = TOKEN.iter().map(|b| format!("{b:02x}")).collect();
-    // 全局参数
-    let body = http_post(port, &format!("/tune?t={tok}&k=zstd_level&v=5"));
-    assert!(body.contains("\"key\":\"zstd_level\""), "{body}");
-
-    let body = http(port, "POST", &format!("/tune?t={tok}&app=com.android.settings&k=zstd_level&v=9"));
-    assert!(body.starts_with("HTTP/1.1 400"), "旧版分应用请求不能变成全局改动：{body}");
-    let body = String::from_utf8_lossy(&http_get(port, "/tune")).into_owned();
-    assert!(body.contains("\"val\":5"), "全局值不变：{body}");
-
-    // tile 地图：B 端内容坐标与条带段
-    let body = String::from_utf8_lossy(&http_get(port, "/tilemap")).into_owned();
-    assert!(body.contains("\"origin\""), "tilemap 缺 origin：{body}");
-    drop(c);
-    let _ = kt;
-}
-
-// ───────────── 运行时调参 ─────────────
-
-fn http(port: u16, method: &str, p: &str) -> String {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.write_all(format!("{method} {p} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
-    let mut o = String::new();
-    s.read_to_string(&mut o).unwrap();
-    o
-}
-
-#[test]
-fn tune_over_http_needs_token_and_applies() {
-    let port = 18751;
-    let (srv, _m) = start(port);
-    let mut c = Client::connect(port);
-    let (sid, kt) = open(&mut c, &srv);
-    let mut dec = Decoder::new(W, H, 4);
-    feed(&mut c, &srv, &mut dec, sid, &screen(1));
-    let tok = "07".repeat(32);
-    assert!(http(port, "POST", "/tune?t=00&k=pool_mb&v=8").starts_with("HTTP/1.1 403"), "没有令牌不能改");
-    assert!(http(port, "POST", &format!("/tune?t={}&k=pool_mb&v=8", "00".repeat(32))).starts_with("HTTP/1.1 403"), "错令牌");
-    assert!(http(port, "POST", &format!("/tune?t={tok}&k=没有这个&v=8")).starts_with("HTTP/1.1 400"));
-    assert!(http(port, "POST", &format!("/tune?t={tok}&k=pool_mb&v=abc")).starts_with("HTTP/1.1 400"));
-    let r = http(port, "POST", &format!("/tune?t={tok}&k=pool_mb&v=8"));
-    assert!(r.starts_with("HTTP/1.1 200"), "{r}");
-    assert!(r.contains("\"key\":\"pool_mb\"") && r.contains("\"val\":8,"), "改动应立即反映在参数表里：{r}");
-    let g = http(port, "GET", "/tune");
-    assert!(g.contains("\"key\":\"canvas\"") && g.contains("\"key\":\"shift_rounds\""), "{g}");
-    // 越界夹到范围内
-    let r = http(port, "POST", &format!("/tune?t={tok}&k=zstd_level&v=99"));
-    assert!(r.contains("\"key\":\"zstd_level\",\"label\":\"字面量 zstd 级别\",\"group\":\"编码\",\"val\":19,"), "{r}");
-    assert!(http(port, "POST", &format!("/tune?t={tok}&k=longshot")).starts_with("HTTP/1.1 404"), "没滚动过没有长截图");
-    // 调参后画面仍然 0px
-    feed(&mut c, &srv, &mut dec, sid, &screen(2));
-    drop(c);
-    let _ = kt;
-}
-
 #[test]
 fn protocol_md_lists_every_frames_column() {
     let doc = include_str!("../../doc/PROTOCOL.md");
@@ -574,7 +492,7 @@ fn webtransport_full_path_zero_px() {
     assert!(json.contains("\"verify_bad\":0") && !json.contains("\"verify_ok\":0"), "{json}");
 }
 
-/// 开发模式（token = None）：握手不验令牌、`/tune` 不要 `t`，`/info` 告诉页面不用令牌。
+/// 开发模式（token = None）：握手不验令牌，`/info` 告诉页面不用令牌。
 #[test]
 fn dev_mode_needs_no_token() {
     let port = 18771;
@@ -590,7 +508,6 @@ fn dev_mode_needs_no_token() {
     }
     c.ctl(&h);
     assert!(matches!(c.recv_ctl(), ServerMsg::Welcome(_)), "开发模式不该验令牌");
-    assert!(http_post(port, "/tune?k=pool_mb&v=8").contains("\"params\""), "开发模式 /tune 不要令牌");
 }
 
 /// 键盘 / 文字 / 剪贴板（A→B）：按序到达平台层；不在放行列表的键码和超长文字被拦下并回 `Event::Fault`；`ClipGet` 经平台层读回。
@@ -641,4 +558,37 @@ fn keys_text_and_clipboard_over_ws() {
     // 读剪贴板：B 的剪贴板就是刚才 Clip 设的
     c.ctl(&ClientMsg::Req { rid: 5, req: Req::ClipGet });
     assert_eq!(recv_res(&mut c, 5).unwrap(), Res::Clip("复制的\n文字".into()));
+}
+
+#[test]
+fn jpeg_idle_reaches_source_pixels_and_quality_switch_clears_history() {
+    let port = 18759;
+    let (srv, _m) = start(port);
+    let mut c = Client::connect(port);
+    let ClientMsg::Hello(mut h) = hello() else { unreachable!() };
+    h.caps.lit.push(Lit::Jpeg);
+    c.ctl(&ClientMsg::Hello(h));
+    assert!(matches!(c.recv_ctl(), ServerMsg::Welcome(_)));
+    c.ctl(&ClientMsg::Req { rid: 1, req: Req::OpenSession(OpenSession { pkg: "com.android.settings".into(), user: 0, display: Display { w: W as u16, h: H as u16, dpi: 320 }, fps_cap: 0, resume: None }) });
+    let ServerMsg::Res { res: Ok(Res::Opened(o)), .. } = c.recv_ctl() else { panic!() };
+    let mut dec = Decoder::new(W, H, 4);
+    let photo: Vec<_> = (0..W * H).map(|i| 0xff000000 | ((i as u32).wrapping_mul(2654435761) & 0xffffff)).collect();
+    let start = std::time::Instant::now();
+    feed(&mut c, &srv, &mut dec, o.sid, &photo);
+    assert!(dec.fb() != photo);
+    receive_frame(&mut c, &mut dec, o.sid); // exact
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    assert!(dec.fb() == photo);
+    debug(&mut c, 9, DebugCmd::Quality(40));
+    assert!(matches!(recv_res(&mut c, 9), Ok(Res::Ok)));
+    let mut next = photo.clone();
+    next.reverse();
+    feed(&mut c, &srv, &mut dec, o.sid, &next);
+    assert!(dec.fb() != next);
+    debug(&mut c, 10, DebugCmd::Quality(0));
+    assert!(matches!(recv_res(&mut c, 10), Ok(Res::Ok)));
+    receive_frame(&mut c, &mut dec, o.sid);
+    assert!(dec.fb() == next);
+    feed(&mut c, &srv, &mut dec, o.sid, &photo);
+    assert!(dec.fb() == photo);
 }

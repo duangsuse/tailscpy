@@ -64,12 +64,8 @@ pub struct Stats {
     pub stack: (u32, String),
     /// 精灵池现状（条带数, 字节），B 端镜像；A 端同样大小。
     pub pool: hjvc::PoolInfo,
-    /// **tile 地图**（B 端侧）：内容空间里登记过的条带段 (起始内容行, 行数, 条带 id)。滚动缓存的内部状态。
-    pub segments: Vec<(i64, u32, u64)>,
     /// 页面上传的 canvas PNG（调试）。
     pub shot: Option<Vec<u8>>,
-    /// 页面上传的**长截图** PNG（A 端从 tile 地图拼出来的内容空间）。
-    pub shot_long: Option<Vec<u8>>,
 }
 
 const KEEP: usize = 4000;
@@ -91,10 +87,9 @@ fn dist(name: &str, v: &[u32], scale: f64) -> String {
 impl Stats {
     pub fn new_session(&mut self, w: u16, h: u16, fps: u32, pkg: &str) {
         // 截图是诊断用的：换会话（换 App）时别清掉，否则 e2e 事后取不到
-        let (shot, shot_long) = (self.shot.take(), self.shot_long.take());
+        let shot = self.shot.take();
         *self = Stats { pkg: pkg.into(), size: (w, h), fps, ..Default::default() };
         self.shot = shot;
-        self.shot_long = shot_long;
     }
 
     pub fn frame(&mut self, r: FrameRec) {

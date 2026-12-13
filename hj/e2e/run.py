@@ -97,13 +97,6 @@ if r.get("appSwitch"):
     else:
         ok = sw["serverPkg"] == sw["to"]
         print(f"换 App：{sw['from']} → {sw['to']}，服务端 pkg={sw['serverPkg']} " + ("✔ 真的换了会话" if ok else "!! 没换"))
-if r.get("tune"):
-    t = r["tune"]
-    if "error" in t:
-        print(f"全局参数：探针出错 {t['error']}")
-    else:
-        ok = t["val"] == t["want"]
-        print(f"全局参数：{t['key']} {t['old']}→{t['val']}，已恢复 " + ("✔" if ok else "!! 未生效"))
 if r.get("wire"):
     w = r["wire"]
     if "error" in w:
@@ -137,53 +130,6 @@ try:
     open(out, "wb").write(urllib.request.urlopen(base + "/shot", timeout=3).read()); print(f"截图: {out}")
 except Exception as e:
     print(f"截图没存下来（诊断用，不影响判定）: {e}")
-# 长截图（A 端从 tile 地图拼的内容空间）：打印洞数 + 视口部分的像素差异
-ls = r.get("longshot")
-if ls:
-    gap = (json.loads(ls["meta"]).get("gap") if isinstance(ls.get("meta"), str) else 0) or 0
-    d = ls.get("viewport_diff_rows", -1)
-    print(f"长截图：{ls['w']}x{ls['rows']}，tile 地图里的洞（黑带）{gap} 行，视口与实时画面差异 {d} 行"
-          + (" → **逐像素相同** ✔" if d == 0 else " → !! 应该 0"))
-    try:
-        lo = os.path.join(os.path.dirname(out), "hj-longshot-" + a.auto + ".png")
-        open(lo, "wb").write(urllib.request.urlopen(base + "/shot-long", timeout=5).read())
-        print(f"  长截图 PNG: {lo}")
-    except Exception as e:
-        print(f"  长截图 PNG 没存下来（诊断用，不影响判定）: {e}")
-# 两端对账：B 端 /tilemap 的内容原点/范围 与 A 端自己地图的（长截图元数据）必须一致
-try:
-    # 用页面在长截图那一刻取的 B 端状态（换 App 之后 B 端就变了，现在再取已经不是同一时刻）
-    tb = r.get("tilemapB") or json.load(urllib.request.urlopen(base + "/tilemap", timeout=3))
-    am = (r.get("longshot") or {}).get("meta")
-    if am:
-        am = json.loads(am) if isinstance(am, str) else am
-        ok = tb.get("origin") == am.get("origin")
-        segs = len(tb.get("segments") or [])
-        if segs == 0:
-            # B 端没维护内容坐标（假 B 端就是这样）：只能打印，不能判对错
-            print(f"tile 地图对账：B 端 origin={tb.get('origin')} 条带段 0 个（这端没维护内容坐标）| "
-                  f"A 端 origin={am.get('origin')} 内容范围 [{am.get('lo')}, {am.get('hi')}]")
-        else:
-            print(f"tile 地图对账：B 端 origin={tb.get('origin')} 条带段 {segs} 个 | "
-                  f"A 端 origin={am.get('origin')} 内容范围 [{am.get('lo')}, {am.get('hi')}] → " + ("两端一致 ✔" if ok else "!! 两端不一致 ✗"))
-            # 另一条不变量：B 端登记的条带（内容坐标）不能比 A 端的内容范围"更早"——
-            # A 端至少要记住滚动历史的开头（否则长截图开头就丢了）。
-            # 上界允许差几行：A 端是流式的，可能比 B 端晚一两帧。
-            segs_l = tb.get("segments") or []
-            if segs_l:
-                blo = min(x["lo"] for x in segs_l)
-                bhi = max(x["lo"] + x["n"] for x in segs_l)
-                alo, ahi = am.get("lo", 0), am.get("hi", 0)
-                if blo < alo:
-                    print(f"  !! B 端条带从 {blo} 开始，比 A 端的内容起点 {alo} 还早 → A 端漏了历史开头")
-                else:
-                    lag = max(0, bhi - (ahi + 1))
-                    print(f"  B 端条带内容行 [{blo}, {bhi}) ⊆ A 端 [{alo}, {ahi + 1}) ✔" +
-                          (f"（A 端比 B 端少 {lag} 行：流式晚到，正常）" if lag else ""))
-    else:
-        print(f"tile 地图对账：B 端 origin={tb.get('origin')} 条带段 {len(tb.get('segments') or [])} 个（A 端没导出长截图，跳过对照）")
-except Exception as e:
-    print(f"tile 地图对账没做成: {e}")
 if a.auto in ("fling", "ablate", "canvas"):
     fr = json.load(urllib.request.urlopen(base + "/frames", timeout=5)); col = {c: i for i, c in enumerate(fr["cols"])}
     rows = fr["rows"]; g = lambda r, c: r[col[c]]

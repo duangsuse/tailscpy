@@ -113,13 +113,25 @@ pub(super) fn rects(base: &Base, cur: &[u32], w: usize, h: usize, dirty: &[bool]
 
 /// 无损字面量（zstd，不做变换 / 增量）：守卫补发用。
 pub(super) fn lit_lossless(ops: &mut Vec<u8>, rgb: &mut Vec<u8>, zs: &mut zstd::bulk::Compressor<'static>, cur: &[u32], w: usize, [x, y, rw, rh]: [usize; 4]) {
+    lit_patch(ops, rgb, zs, cur, w, [x, y, rw, rh], false);
+}
+
+/// 静止修复照片时允许可逆变换；很小的守卫补丁仍用普通 zstd。
+pub(super) fn lit_patch(ops: &mut Vec<u8>, rgb: &mut Vec<u8>, zs: &mut zstd::bulk::Compressor<'static>, cur: &[u32], w: usize, [x, y, rw, rh]: [usize; 4], xform: bool) {
     fill_rgb(rgb, cur, w, [x, y, rw, rh]);
-    let z = zs.compress(&rgb[..]).expect("zstd 压缩");
+    let (id, z) = if xform {
+        let mut tmp = vec![0; rgb.len()];
+        crate::xform::forward(rgb, &mut tmp, rw, rh);
+        (op::LIT_ZSTD_XFORM, zs.compress(&tmp))
+    } else {
+        (op::LIT_ZSTD, zs.compress(rgb))
+    };
+    let z = z.expect("zstd 压缩");
     ops.push(op::LIT);
     for v in [x, y, rw, rh, z.len() + 1] {
         put_varint(ops, v as u32);
     }
-    ops.push(op::LIT_ZSTD);
+    ops.push(id);
     ops.extend_from_slice(&z);
 }
 

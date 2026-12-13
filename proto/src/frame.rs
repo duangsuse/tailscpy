@@ -5,7 +5,7 @@ pub const RESET: u8 = 1;
 /// 帧消息：`fid u32 小端 | flags u8 | epoch u32 小端 | origin i64 小端 | 操作流`。
 /// `origin` = 本帧屏幕第 0 行在**内容空间**里的行号（可负）；`epoch` = 内容空间代号
 /// （换页时 B 递增，A 据此清掉自己的地图）。两端据此维护同一张 tile 地图：
-/// 滚动 = 原点变化，tile 不动；长截图 = 内容空间本身。
+/// 滚动 = 原点变化，tile 不动。
 pub fn frame(fid: u32, flags: u8, epoch: u32, origin: i64, ops: &[u8]) -> Vec<u8> {
     let mut v = Vec::with_capacity(ops.len() + 17);
     v.extend_from_slice(&fid.to_le_bytes());

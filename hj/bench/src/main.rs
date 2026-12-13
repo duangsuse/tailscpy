@@ -43,6 +43,7 @@ struct Res {
     guard_px: u64,
     refine_frames: usize,
     refine_bytes: u64,
+    exact_bytes: u64,
     diff_px: u64,
     sq_err: f64,
     /// S4（HJ_PREDICT=k）：用 k 帧前的 A 画面 + 滚动带按真实原点差平移，与这一帧真值比：带内预测行 / 其中逐位相同 / 占位行。
@@ -90,10 +91,29 @@ fn png(path: &str, w: usize, h: usize, rgb: &[u8]) {
     std::fs::write(path, o).unwrap();
 }
 
+fn repair(enc: &mut Encoder, dec: &mut Decoder, r: &mut Res, fid: &mut u32, exact: bool) {
+    let input = if exact { hjvc::Input::Exact } else { hjvc::Input::Refine };
+    if let Some(e) = enc.enc(input).0 {
+        *fid += 1;
+        let m = msg::frame(*fid, 0, e.epoch, e.origin, &e.ops);
+        r.bytes += m.len() as u64;
+        if exact {
+            r.exact_bytes += m.len() as u64;
+        } else {
+            r.refine_frames += 1;
+            r.refine_bytes += m.len() as u64;
+        }
+        r.lossy_bytes += e.stat.bytes[hjvc::layer::LOSSY as usize] as u64;
+        fnv(&mut r.hash, &m);
+        if dec.dec(&e).is_err() || dec.hash() != e.hash { r.fails += 1; }
+    }
+    if exact && dec.fb() != enc.snapshot().px { r.fails += 1; }
+}
+
 fn run(tr: &Trace, clock: Option<u64>) -> Res {
     let mut r = Res { name: tr.name.clone(), w: tr.w, h: tr.h, hash: 0xcbf29ce484222325, ..Default::default() };
     // 模拟支持全部字面量的查看端；不读取包名、不依赖会话层。
-    let cfg = hjvc::Config { jpeg_ok: true, delta_lit: true, ..Default::default() };
+    let cfg = hjvc::Config { jpeg_ok: true, delta_lit: true, refine_q: 0, ..Default::default() };
     let mut enc = Encoder::new(tr.w, tr.h, cfg);
     // HJ_PARAMS="key=val,key=val"：消融实验。
     if let Ok(ps) = std::env::var("HJ_PARAMS") {
@@ -117,20 +137,16 @@ fn run(tr: &Trace, clock: Option<u64>) -> Res {
         r.frames += 1;
         let px = rep.cur_px();
         let now = clock.map_or(t as u64, |c| i * c);
-        // 停稳补发：上一帧之后静止超过 refine_ms（host 的空闲定时器同样在这时调 refine）
-        if last_t.is_some_and(|l| now >= l + refine_ms) {
-            if let Some(e) = enc.enc(hjvc::Input::Refine).0 {
-                fid += 1;
-                let m = msg::frame(fid, 0, e.epoch, e.origin, &e.ops);
-                r.bytes += m.len() as u64;
-                r.refine_frames += 1;
-                r.refine_bytes += m.len() as u64;
-                r.lossy_bytes += e.stat.bytes[hjvc::layer::LOSSY as usize] as u64;
-                fnv(&mut r.hash, &m);
-                if dec.dec(&e).is_err() || dec.hash() != e.hash { r.fails += 1; }
+        if let Some(last) = last_t {
+            let elapsed = now.saturating_sub(last);
+            if elapsed >= refine_ms && refine_ms < 1000 && enc.refine_due().is_some() {
+                repair(&mut enc, &mut dec, &mut r, &mut fid, false);
+            }
+            if elapsed >= 1000 {
+                repair(&mut enc, &mut dec, &mut r, &mut fid, true);
+                last_t = None;
             }
         }
-        last_t = Some(now);
         enc.set_hint(hjvc::Hint::TimeMs(now));
         i += 1;
         let t0 = Instant::now();
@@ -141,6 +157,7 @@ fn run(tr: &Trace, clock: Option<u64>) -> Res {
         let flags = if first && e.is_some() { msg::RESET } else { 0 };
         first &= e.is_none();
         if let Some(e) = e {
+            last_t = Some(now);
             r.changed += 1;
             fid += 1;
             let m = msg::frame(fid, flags, e.epoch, e.origin, &e.ops);
@@ -243,6 +260,11 @@ fn run(tr: &Trace, clock: Option<u64>) -> Res {
             }
         }
     }
+    // 录制结束后模拟一次完整停稳，不能省略最终无损传输成本。
+    if last_t.is_some() {
+        if refine_ms < 1000 { repair(&mut enc, &mut dec, &mut r, &mut fid, false); }
+        repair(&mut enc, &mut dec, &mut r, &mut fid, true);
+    }
     let _ = spare;
     r
 }
@@ -285,6 +307,7 @@ fn main() {
             eprintln!("    重投影（{} 帧前的画面平移）：带内预测 {} 行，逐位相同 {:.1}%，错 {} px；前沿占位 {} 行", std::env::var("HJ_PREDICT").unwrap_or_default(), r.pred[0], r.pred[1] as f64 * 100.0 / r.pred[0] as f64, r.pred_px_bad, r.pred[2]);
         }
         if r.lossy_px > 0 || r.diff_px > 0 {
+            eprintln!("    运动 {:.1} KB，最终无损 {:.1} KB", (r.bytes - r.refine_bytes - r.exact_bytes) as f64 / 1e3, r.exact_bytes as f64 / 1e3);
             let psnr = if r.sq_err > 0.0 { 10.0 * (255.0f64 * 255.0 * 3.0 * r.diff_px as f64 / r.sq_err).log10() } else { f64::INFINITY };
             eprintln!("    有损: JPEG {:.1} KB（{} Mpx）守卫补发 {} px，停稳补发 {} 帧 {:.1} KB；与真值不同 {} px·帧，这些像素 PSNR {:.1} dB", r.lossy_bytes as f64 / 1e3, r.lossy_px / 1_000_000, r.guard_px, r.refine_frames, r.refine_bytes as f64 / 1e3, r.diff_px, psnr);
         }

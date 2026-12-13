@@ -6,7 +6,6 @@ use crate::BLACK;
 use crate::ops::{DecodeError, Rd, op};
 
 /// 池的硬上限（B 的池上限默认 64MB，留 1.5 倍余量）：超过就当失步，要求 Resync。
-/// 手机上 WASM 内存要省着点：A 端 = 池 + 历史环(4 帧) + tile 地图，三块加起来别超过 ~150MB。
 pub(crate) const POOL_HARD_CAP: usize = 96 << 20;
 
 /// A 端：只看操作流，不看原画面。历史环的队尾就是当前画面。
@@ -26,16 +25,12 @@ pub struct Decoder {
     pool_bytes: usize,
     /// 内容坐标：本帧屏幕第 0 行对应的内容行号。两端共享 → 滚动 = 原点变化。
     origin: i64,
-    /// 内容空间代号：换页时 B 递增，A 据此清地图。
+    /// 内容空间代号：换页时 B 递增，A 据此清除旧滚动带。
     epoch: u32,
-    /// 上一帧的原点（COPY/RETAIN 读的是上一帧的画面）。
-    prev_origin: i64,
     /// 历史帧各自的原点（FRAME_REF 要一起还原）。
     hist_o: VecDeque<i64>,
     /// 历史帧各自的内容空间代号（FRAME_REF 也要还原，否则会把两个坐标系的行混在一起）。
     hist_e: VecDeque<u32>,
-    /// 内容空间的 tile 地图：内容行 → tile。长截图 = 把它拼起来。
-    map: crate::tile::TileMap,
     /// 调试：记录每次 `apply` 执行的操作矩形（`ops_trace`）。
     trace: bool,
     ops: Vec<[u32; 5]>,
@@ -62,10 +57,8 @@ impl Decoder {
             pool_bytes: 0,
             origin: 0,
             epoch: 0,
-            prev_origin: 0,
             hist_o: VecDeque::new(),
             hist_e: VecDeque::new(),
-            map: crate::tile::TileMap::new(w),
             trace: false,
             ops: Vec::new(),
             dirty: None,
@@ -88,16 +81,13 @@ impl Decoder {
         self.hist_e.push_back(0);
         self.origin = 0;
         self.epoch = 0;
-        self.prev_origin = 0;
         self.pool.clear();
         self.pool_bytes = 0;
-        self.map = crate::tile::TileMap::new(self.w);
         self.dirty = Some([0, 0, self.w as u32, self.h as u32]);
     }
 
     /// 当前帧的内容原点（屏幕第 0 行 = 内容第 `origin` 行）。
     /// 编码器懒建镜像用：A 此刻的状态与真值逐位相同时，直接用编码器的历史帧（旧→新，带内容原点）与池建一个解码器。
-    /// 内容代号统一记成 `epoch`（只影响 tile 地图这类调试状态，不影响像素）。
     #[cfg(feature = "enc")]
     pub(crate) fn from_state(w: usize, h: usize, histn: usize, hist: Vec<(Vec<u32>, i64)>, pool: Vec<(u64, Vec<u32>)>, epoch: u32) -> Self {
         let mut d = Self::new(w, h, histn);
@@ -110,7 +100,6 @@ impl Decoder {
             d.hist_e.push_back(epoch);
         }
         d.origin = *d.hist_o.back().unwrap();
-        d.prev_origin = d.origin;
         d.epoch = epoch;
         for (id, px) in pool {
             d.pool_bytes += px.len() * 4;
@@ -137,46 +126,6 @@ impl Decoder {
 
     pub fn origin(&self) -> i64 {
         self.origin
-    }
-
-    /// 内容空间的 tile 地图（长截图 = 把它拼起来）。
-    pub fn tile_map(&self) -> &crate::tile::TileMap {
-        &self.map
-    }
-
-    /// 长截图：把内容空间拼成一张图（RGBA，每行 w 像素），返回 (像素, 起始内容行, 结束内容行)。
-    ///
-    /// **当前视口的那一段以实时画面为准**（地图里可能有空洞或旧值），
-    /// 滚出去的历史才用 tile 地图补 —— 这样"导出 tile 地图状态"不会因为某段没记住而失真。
-    pub fn long_shot(&self) -> Option<(Vec<u32>, i64, i64)> {
-        // 范围 = 地图的历史 ∪ 当前视口（视口即使不在地图里也要占位，否则画面顶部会被裁掉）
-        let viewport = (self.origin, self.origin + self.h as i64 - 1);
-        let (mut px, lo, hi) = self.map.compose(&self.pool, BLACK, Some(viewport))?;
-        let w = self.w;
-        // 长截图的行数是内容空间的长度（可能远大于视口），不能用视口高度当上界 ——
-        // 否则滚得久了视口那几行会被跳过，长截图底部就不是实时画面了。
-        let rows = px.len() / w;
-        let fb = self.fb();
-        for s in 0..self.h {
-            let content = self.origin + s as i64;
-            let i = content - lo;
-            if i < 0 || i as usize >= rows {
-                continue;
-            }
-            let i = i as usize;
-            px[i * w..(i + 1) * w].copy_from_slice(&fb[s * w..(s + 1) * w]);
-        }
-        Some((px, lo, hi))
-    }
-
-    /// 长截图里"没记住"的行数（地图里的洞 → 图里的黑带）。
-    /// 视口那几行永远有值（来自实时画面），不算洞。
-    pub fn long_shot_gap(&self) -> usize {
-        let viewport = (self.origin, self.origin + self.h as i64 - 1);
-        let Some((_, lo, hi)) = self.map.compose(&self.pool, BLACK, Some(viewport)) else { return 0 };
-        (lo..=hi)
-            .filter(|&r| self.map.get(r).is_none() && !(r >= viewport.0 && r <= viewport.1))
-            .count()
     }
 
     pub fn size(&self) -> (usize, usize) {
@@ -231,7 +180,7 @@ impl Decoder {
 
     /// 执行一条帧消息：带**内容空间代号**与**内容原点**（本帧屏幕第 0 行对应的内容行）。
     /// 原点变了 = 视口在内容空间里移动了（滚动）；tile 本身不动。
-    /// 代号变了 = B 换页了（坐标系重来）→ 清掉自己的地图，别把两个坐标系的行混在一起。
+    /// 代号变了 = B 换页了（坐标系重来）→ 清除旧滚动带。
     pub(crate) fn apply_at(&mut self, epoch: u32, origin: i64, ops: &[u8]) -> Result<(), DecodeError> {
         self.apply_inner(epoch, origin, ops, None)
     }
@@ -240,7 +189,6 @@ impl Decoder {
         if epoch != self.epoch {
             self.epoch = epoch;
             self.band = None;
-            self.map = crate::tile::TileMap::new(self.w);
             self.origin = origin;
         }
         self.dirty = None;
@@ -263,18 +211,13 @@ impl Decoder {
             // 整帧引用要把那一帧的原点与内容空间代号一起还原（内容坐标是帧的一部分）
             let o = self.hist_o[self.hist_o.len() - back];
             let e = self.hist_e[self.hist_e.len() - back];
-            if e != self.epoch {
-                // 引用的是换页之前的画面 → 坐标系不同，地图要清
-                self.epoch = e;
-                self.map = crate::tile::TileMap::new(self.w);
-            }
+            self.epoch = e;
             self.origin = o;
             self.push(cur, o, e);
             self.note(crate::layer::HIST, 0, 0, w, h);
             return Ok(());
         }
         cur.copy_from_slice(self.hist.back().unwrap());
-        self.prev_origin = self.origin;
         self.origin = origin;
         self.band_cur = None;
         match self.run(&mut rd, &mut cur, truth) {
@@ -333,14 +276,6 @@ impl Decoder {
                     let prev = self.hist.back().unwrap();
                     for r in 0..ch {
                         cur[(dy + r) * w + dx..][..cw].copy_from_slice(&prev[(sy + r) * w + sx..][..cw]);
-                        // 内容坐标：源行（上一帧）与目标行（本帧）应当是同一段内容 —— 滚动就是这样。
-                        // 对不上说明内容变了（或这块还没进过地图）→ 整行快照。
-                        let src_c = self.prev_origin + sy as i64 + r as i64;
-                        let dst_c = self.origin + dy as i64 + r as i64;
-                        if src_c != dst_c || self.map.get(dst_c).is_none() {
-                            let row: Vec<u32> = cur[(dy + r) * w..(dy + r + 1) * w].to_vec();
-                            self.map.set_literal(dst_c, &row, self.origin);
-                        }
                     }
                     self.note(crate::layer::COPY, dx, dy, cw, ch);
                 }
@@ -357,8 +292,6 @@ impl Decoder {
                     let p = crate::pix(c[0], c[1], c[2]);
                     for r in 0..fh {
                         cur[(y + r) * w + x..][..fw].fill(p);
-                        let row: Vec<u32> = cur[(y + r) * w..(y + r + 1) * w].to_vec();
-                        self.map.set_literal(self.origin + y as i64 + r as i64, &row, self.origin);
                     }
                     self.note(crate::layer::FILL, x, y, fw, fh);
                 }
@@ -376,8 +309,6 @@ impl Decoder {
                         let px = crate::jpeg::decode(&payload[1..], lw, lh)?;
                         for r in 0..lh {
                             cur[(y + r) * w + x..][..lw].copy_from_slice(&px[r * lw..(r + 1) * lw]);
-                            let row: Vec<u32> = cur[(y + r) * w..(y + r + 1) * w].to_vec();
-                            self.map.set_literal(self.origin + y as i64 + r as i64, &row, self.origin);
                         }
                         self.note(crate::layer::LOSSY, x, y, lw, lh);
                         continue;
@@ -385,8 +316,6 @@ impl Decoder {
                     if let (Some(t), Some(&op::LIT_ZSTD | &op::LIT_ZSTD_XFORM)) = (truth, payload.first()) {
                         for r in 0..lh {
                             cur[(y + r) * w + x..][..lw].copy_from_slice(&t[(y + r) * w + x..][..lw]);
-                            let row: Vec<u32> = cur[(y + r) * w..(y + r + 1) * w].to_vec();
-                            self.map.set_literal(self.origin + y as i64 + r as i64, &row, self.origin);
                         }
                         self.note(crate::layer::LIT_UI, x, y, lw, lh);
                         continue;
@@ -417,8 +346,6 @@ impl Decoder {
                                 crate::pix(s[0], s[1], s[2])
                             };
                         }
-                        let row: Vec<u32> = cur[(y + r) * w..(y + r + 1) * w].to_vec();
-                        self.map.set_literal(self.origin + y as i64 + r as i64, &row, self.origin);
                     }
                     self.note(crate::layer::LIT_UI, x, y, lw, lh);
                 }
@@ -437,9 +364,6 @@ impl Decoder {
                         return Err(DecodeError::Bounds);
                     }
                     cur[dy * w..(dy + sh) * w].copy_from_slice(&strip[sy * w..(sy + sh) * w]);
-                    for r in 0..sh {
-                        self.map.set_strip(self.origin + dy as i64 + r as i64, id, (sy + r) as u32);
-                    }
                     self.note(crate::layer::POOL, 0, dy, w, sh);
                 }
                 op::RETAIN => {
@@ -456,17 +380,12 @@ impl Decoder {
                         self.pool.insert(id, prev[y * w..(y + rh) * w].to_vec());
                         self.pool_bytes += rh * w * 4;
                     }
-                    // 登记的是「上一帧」的行 → 内容坐标按上一帧的原点算
-                    for i in 0..rh {
-                        self.map.set_strip(self.prev_origin + y as i64 + i as i64, id, i as u32);
-                    }
                 }
                 op::DROP => {
                     let id = rd.u64()?;
                     if let Some(s) = self.pool.remove(&id) {
                         self.pool_bytes -= s.len() * 4;
                     }
-                    self.map.drop_strip(id);
                 }
                 t => return Err(DecodeError::BadTag(t)),
             }

@@ -39,6 +39,8 @@ pub enum Hint<'a> {
 pub enum Input {
     Pixels(Vec<u32>),
     Refine,
+    /// Repair all remaining differences against the current source pixels.
+    Exact,
     Resync,
 }
 
@@ -66,7 +68,8 @@ impl Encoder {
     pub fn enc(&mut self, input: impl Into<Input>) -> (Option<Encoded>, Option<Vec<u32>>) {
         match input.into() {
             Input::Pixels(px) => self.encode(px),
-            Input::Refine => (self.refine(), None),
+            Input::Refine => (self.refine(false), None),
+            Input::Exact => (self.refine(true), None),
             Input::Resync => (Some(self.resync()), None),
         }
     }

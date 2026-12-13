@@ -54,9 +54,6 @@ struct Viewer {
     stack_top: String,
     /// 这条连接是不是"要的"（被踢掉 / 会话结束后置 0 → 不再自动重连）。
     want: bool,
-    /// 长截图的结果：像素（RGBA，每行 w 像素）+ 一份元数据 JSON（tile 地图的内部状态）。
-    shot: Vec<u32>,
-    shot_meta: String,
     pred: Pred,
 }
 
@@ -88,7 +85,6 @@ thread_local! {
         dec: None, out: Vec::new(), sid: 0, rid: 0, verify: false, events: Vec::new(),
         status: String::new(), apps: String::new(), clip: String::new(), fid: 0, hash: 0, frames: 0,
         resyncing: false, seen: 0, layers: String::new(), stack_depth: 0, stack_top: String::new(), want: true,
-        shot: Vec::new(), shot_meta: String::new(),
         pred: Pred { on: true, active: false, epoch: 0, recent: std::collections::VecDeque::new(), lat: 80.0, gain: [1.0, 1.0], origins: std::collections::VecDeque::new(), inputs: std::collections::VecDeque::new(), view: Vec::new(), d: 0, miss: 0 },
     }) };
 }
@@ -532,6 +528,11 @@ pub extern "C" fn hj_oprects_len() -> usize {
     with(|v| v.dec.as_ref().map_or(0, |d| d.ops_trace().len() * 5))
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_quality(q: u8) {
+    with(|v| v.req(Req::Debug(DebugCmd::Quality(q))));
+}
+
 /// 只读层列表（0 = 列表）。旧版的开关/导出/归属都去掉了。
 #[unsafe(no_mangle)]
 pub extern "C" fn hj_layer_list() {
@@ -615,73 +616,6 @@ pub extern "C" fn hj_apps_ptr() -> *const u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn hj_apps_len() -> usize {
     with(|v| v.apps.len())
-}
-
-// ───────────── 长截图（tile 地图的内部状态） ─────────────
-
-/// 导出长截图：把**内容空间**里的 tile 拼成一张图（RGBA，每行 w 像素）。
-/// 返回 0 = 还没有可导出的内容（没滚动过 / 地图是空的）。
-#[unsafe(no_mangle)]
-pub extern "C" fn hj_longshot() -> u32 {
-    with(|v| {
-        let Some(dec) = v.dec.as_ref() else { return 0 };
-        let Some((px, lo, hi)) = dec.long_shot() else { return 0 };
-        v.shot = px;
-        let segs: Vec<String> = dec
-            .tile_map()
-            .summary()
-            .iter()
-            .map(|(a, b, id)| {
-                let kind = if *id == u64::MAX { "lit" } else { "strip" };
-                let id = if *id == u64::MAX { "null".to_string() } else { id.to_string() };
-                format!("{{\"lo\":{a},\"hi\":{b},\"kind\":\"{kind}\",\"id\":\"{id}\"}}")
-            })
-            .collect();
-        let gap = dec.long_shot_gap();
-        v.shot_meta = format!(
-            "{{\"w\":{},\"rows\":{},\"lo\":{},\"hi\":{},\"origin\":{},\"gap\":{},\"segments\":[{}]}}",
-            dec.size().0,
-            hi - lo + 1,
-            lo,
-            hi,
-            dec.origin(),
-            gap,
-            segs.join(",")
-        );
-        1
-    })
-}
-
-/// 长截图的像素（RGBA8，每行 w 像素）。
-#[unsafe(no_mangle)]
-pub extern "C" fn hj_shot_ptr() -> *const u8 {
-    with(|v| v.shot.as_ptr().cast())
-}
-
-/// 长截图的行数。
-#[unsafe(no_mangle)]
-pub extern "C" fn hj_shot_rows() -> usize {
-    with(|v| {
-        let w = v.dec.as_ref().map_or(0, |d| d.size().0);
-        if w == 0 { 0 } else { v.shot.len() / w }
-    })
-}
-
-/// 长截图的宽度。
-#[unsafe(no_mangle)]
-pub extern "C" fn hj_shot_w() -> u32 {
-    with(|v| v.dec.as_ref().map_or(0, |d| d.size().0 as u32))
-}
-
-/// 长截图的元数据（tile 地图的内部状态，JSON）。
-#[unsafe(no_mangle)]
-pub extern "C" fn hj_shot_meta_ptr() -> *const u8 {
-    with(|v| v.shot_meta.as_ptr())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn hj_shot_meta_len() -> usize {
-    with(|v| v.shot_meta.len())
 }
 
 /// 当前的内容原点（屏幕第 0 行 = 内容第几行）。

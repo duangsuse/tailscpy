@@ -7,5 +7,4 @@ description = "活镜会话层：编码调度、背压、输入队列、统计�
 [dependencies]
 hj-proto = { path = "../../proto" }
 hjvc = { path = "../../hjvc" }
-png = "0.17"
 flate2 = "1"

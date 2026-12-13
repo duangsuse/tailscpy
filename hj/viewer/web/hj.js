@@ -4,7 +4,7 @@
 // URL 参数：t=令牌  app=包名  w,h,dpi=虚拟屏（默认 = 窗口×DPR）  fps=帧率上限  verify=1 每帧回帧缓冲哈希
 //           auto=calc|scroll|wheel|back|canvas|fling 自动脚本（量延迟，结果 POST 到 /report）
 //
-// 键盘：r = 每帧操作线框（开/关）   l = 展开/收起左上角只读层列表   Esc = 返回   g = 收起面板
+// 键盘：Alt+R 每帧操作线框，Alt+L 图层统计，Esc 返回。
 
 const FLAGS = { FRAME: 1, WELCOME: 2, OPENED: 4, APPS: 8, ERROR: 16, CLOSED: 32, LAYERS: 64, STACK: 128, CLIP: 256 };
 
@@ -47,7 +47,8 @@ class App {
     this.stack = { depth: 0, top: '' };
     this.curApp = '';             // 当前会话的 App
     this.layers = [];
-    this.hud = { frames: 0, bytes: 0, t0: performance.now(), dec: 0 };
+    // frames / bytes 只增不清；win 每秒存一份累计快照，速率取最近 3 s 的滑动平均（补发等突发不会冲高数字，停手后 3 s 内归零）
+    this.hud = { frames: 0, bytes: 0, win: [{ t: performance.now(), frames: 0, bytes: 0 }] };
     this.rx = { bytes: 0, frames: 0 };
     this.frameWaiters = [];
     this.flashes = [];
@@ -57,13 +58,9 @@ class App {
     this.cli = { wheelMul: +(localStorage.getItem('hjWheel') || 1), predict: localStorage.getItem('hjPredict') !== '0', predLat: +(localStorage.getItem('hjPredLat') || 80) };
     if (this.params.get('predLat')) this.cli.predLat = +this.params.get('predLat');
     if (this.params.get('predict')) this.cli.predict = this.params.get('predict') !== '0';
-    this.gui = null;
     this.retry = 0;
     this.retryTimer = 0;
     this.want = true;
-    this.guiCtl = {};
-    this.guiVals = {};
-    this.guiStat = {};
   }
 
   // ───────── WASM / 内存 ─────────
@@ -245,7 +242,6 @@ class App {
       this.x.hj_shown(Math.round(performance.now()) >>> 0, us);
       this.hud.frames++;
       this.hud.bytes += nbytes;
-      this.hud.dec = this.hud.dec * 0.8 + us / 1000 * 0.2;
       const waiters = this.frameWaiters;
       this.frameWaiters = [];
       waiters.forEach((f) => f(performance.now()));
@@ -269,7 +265,6 @@ class App {
         const pkg = sel.value;
         if (!pkg || pkg === this.curApp) return;   // 下拉框的值已经变了，要跟"当前会话的 App"比
         this.openSession(pkg);
-        this.initGui(true);
       };
       if (this.params.get('app') && !this.opened) this.openSession(this.params.get('app'));
     }
@@ -279,9 +274,8 @@ class App {
       this.stack = { depth: 0, top: '' };
       $('panel').classList.remove('on');
       history.pushState({ hj: 1 }, '');
-      this.initGui();
-      this.x.hj_layer_list();
-      this.drain();
+      if ($('quality').value !== '60') this.sendQuality();
+      this.requestLayers();
     }
     // 会话被结束（多半是另一个客户端接管）→ 不再自动重连
     if (fl & FLAGS.CLOSED) this.want = this.x.hj_want() !== 0;
@@ -414,7 +408,6 @@ class App {
       row.append(dot, name, px);
       el.append(row);
     }
-    $('lbl1').textContent = '活镜（无损 0px）';
   }
 
   // ───────── 会话 ─────────
@@ -536,70 +529,26 @@ class App {
     $('back').onclick = () => this.back();
   }
 
-  // ───────── 长截图（tile 地图的内部状态） ─────────
-  async exportLongShot() {
-    if (!this.x.hj_longshot()) { this.toast('还没有可导出的内容（先滚动一下）'); return; }
-    const w = this.x.hj_shot_w();
-    const rows = this.x.hj_shot_rows();
-    const meta = this.str(this.x.hj_shot_meta_ptr(), this.x.hj_shot_meta_len());
-    const px = new Uint8ClampedArray(this.x.memory.buffer, this.x.hj_shot_ptr(), w * rows * 4);
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = rows;
-    cv.getContext('2d').putImageData(new ImageData(px, w, rows), 0, 0);
-    const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `hj-longshot-${Date.now()}.png`;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    // tile 地图的内部状态也存一份（JSON）：内容范围、每段是条带还是字面量
-    const j = document.createElement('a');
-    j.href = URL.createObjectURL(new Blob([meta], { type: 'application/json' }));
-    j.download = `hj-tilemap-${Date.now()}.json`;
-    document.body.append(j);
-    j.click();
-    j.remove();
-    const gap = (JSON.parse(meta).gap) || 0;
-    this.toast(`长截图 ${w}×${rows} 已导出（含 tile 地图 JSON）` +
-      (gap > 0 ? `\n注意：有 ${gap} 行没记住（图里是黑带）` : '') + `\n${meta.slice(0, 300)}`, 6000);
-  }
-
-  // B 端的长截图（它的地图更全：B 登记过所有滚过的内容）
-  async exportLongShotB() {
-    this.toast('向 B 要长截图…');
-    try {
-      const r = await this.tuneCall('longshot');
-      if (!r.ok) { this.toast('B 端：' + (await r.text()), 4000); return; }
-      const gap = +(r.headers.get('X-HJ-Gap') || 0);   // B 端没记住的行数（图里的黑带）
-      const b = await r.blob();
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(b);
-      a.download = `hj-longshot-b-${Date.now()}.png`;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      this.toast(`B 端长截图 ${(b.size / 1024).toFixed(0)} KB 已下载` +
-        (gap > 0 ? `\n注意：B 端有 ${gap} 行没记住（图里是黑带）—— B 端还不是完整的 tile 地图` : ''), 5000);
-    } catch (e) { this.toast('B 端长截图失败：' + e, 4000); }
-  }
-
   // ───────── 面板 ─────────
-  showHud() {
-    const dt = (performance.now() - this.hud.t0) / 1000;
-    const kb = Math.round(this.hud.bytes / 1024 / dt);
-    const fps = Math.round(this.hud.frames / dt);
-    $('hud').textContent = `${kb}Kb/s ${fps}fps, ms:${this.hud.dec.toFixed(0)} S:${this.stack.depth || '?'} O:${this.x.hj_origin()} ${this.transport || ''}`;
+  /** 最近 ≤3 s 的接收速率：bps = 帧消息字节/秒（应用层，不含 WS/TCP 头），fps = 帧/秒。 */
+  hudRate() {
+    const h = this.hud, b = h.win[0], dt = Math.max(1, performance.now() - b.t) / 1000;
+    return { bps: (h.bytes - b.bytes) / dt, fps: (h.frames - b.frames) / dt };
   }
 
-  // 面板热键：键盘现在直通 B，所以面板的 r / l / g 改成 Alt+R / Alt+L / Alt+G
+  showHud() {
+    const { bps, fps } = this.hudRate();
+    // 左下角给人看：下行 KB/s（十进制）；Alt+L 面板里同一数字按链路惯例写成 kbit/s（= KB/s × 8）
+    $('hud').textContent = `↓${Math.round(bps / 1000)}KB/s`;
+    $('dstat').textContent = `${Math.round(fps)} fps · ${Math.round(bps * 8 / 1000)} kbit/s · ${this.transport || '未连接'} · ${location.host}`;
+  }
+
   bindKeys() {
     addEventListener('keydown', (e) => {
       if (!this.opened || !e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.target.matches && e.target.matches('input,select,textarea') && e.target.id !== 'ime') return;
       if (e.code === 'KeyR') this.toggleWire();
-      else if (e.code === 'KeyL' || e.code === 'KeyG') this.toggleDock();
+      else if (e.code === 'KeyL') this.toggleDock();
       else return;
       e.preventDefault();
     });
@@ -768,81 +717,25 @@ class App {
     });
   }
 
+  sendQuality() {
+    if (!this.opened) return;
+    this.x.hj_quality(+$('quality').value);
+    this.drain();
+  }
+
   toggleDock() {
     const dock = $('dock');
-    const min = !dock.classList.contains('min');
-    dock.classList.toggle('min', min);
-    $('dockbtn').textContent = min ? '▸' : '▾';
-    try { localStorage.setItem('hjDockMin', min ? '1' : '0'); } catch { /* 隐私模式 */ }
-    if (!min) { this.x.hj_layer_list(); this.drain(); this.pollStats(); }
-  }
-
-  async initGui(force = false) {
-    if ((this.gui && !force) || typeof lil === 'undefined' || !this.opened) return;
-    let d;
-    try { d = await (await fetch('/tune')).json(); } catch { return; }
-    if (!d.params.length) { setTimeout(() => this.initGui(), 700); return; }   // 编码线程还没发布参数表
-    if (this.gui) {           // 换 App：只刷新数值，控件不动
-      this.guiSync(d);
-      return;
-    }
-    this.gui = new lil.GUI({ container: $('guibox'), title: '编码参数（全局调试）', width: 264 });
-    const st = this.gui.addFolder('状态（只读）');
-    const statFields = [['cache', '当前缓存 MB'], ['limit', '缓存限度 MB'], ['strips', '缓存条带数'], ['spans', '画布跨度数'], ['extent', '画布内容行数'], ['stack', '栈深度'], ['fr', '帧数 / KB']];
-    for (const [k, label] of statFields) {
-      this.guiStat[k] = '-';
-      st.add(this.guiStat, k).name(label).disable();
-      this.guiCtl[`stat_${k}`] = st.controllers.at(-1);
-    }
-    const folders = {};
-    for (const p of d.params) {
-      const f = (folders[p.group] ||= this.gui.addFolder(p.group));
-      const bool = p.min === 0 && p.max === 1;
-      this.guiVals[p.key] = bool ? !!p.val : p.val;
-      const c = (bool ? f.add(this.guiVals, p.key) : f.add(this.guiVals, p.key, p.min, p.max, p.step)).name(p.label);
-      c.onFinishChange(async (v) => {
-        try { this.guiSync(await (await this.tuneCall(p.key, bool ? +v : v)).json()); } catch (e) { this.toast('调参失败：' + e); }
-      });
-      this.guiCtl[p.key] = c;
-    }
-    const page = this.gui.addFolder('页面');
-    page.add(this.cli, 'predict').name('滚轮重投影（S4）').onChange((on) => { this.x.hj_predict(on ? 1 : 0, this.cli.predLat); try { localStorage.setItem('hjPredict', on ? '1' : '0'); } catch { /* ignore */ } });
-    page.add(this.cli, 'predLat', 30, 300, 10).name('重投影：在途 ms').onFinishChange((v) => { this.x.hj_predict(this.cli.predict ? 1 : 0, v); try { localStorage.setItem('hjPredLat', v); } catch { /* ignore */ } });
-    page.add(this.cli, 'wheelMul', 0.2, 6, 0.1).name('滚轮倍率').onFinishChange((m) => { try { localStorage.setItem('hjWheel', m); } catch { /* ignore */ } });
-    page.add({ f: () => this.exportLongShot() }, 'f').name('长截图（A 端 tile 地图）');
-    page.add({ f: () => this.exportLongShotB() }, 'f').name('长截图（B 端：画布+条带）');
-    this.pollStats();
-  }
-
-  guiSync(d) {
-    for (const p of d.params) {
-      this.guiVals[p.key] = p.min === 0 && p.max === 1 ? !!p.val : p.val;
-      this.guiCtl[p.key]?.updateDisplay();
+    dock.hidden = !dock.hidden;
+    if (!dock.hidden) {
+      this.showHud();
+      this.requestLayers();
     }
   }
 
-  tokHex() { return ($('tok').value || this.params.get('t') || '').trim(); }
-
-  /// 当前 App。
-  curPkg() { return $('app').value || this.params.get('app') || ''; }
-
-  async tuneCall(k, v) {
-    return fetch(`/tune?t=${this.tokHex()}&k=${encodeURIComponent(k)}${v === undefined ? '' : `&v=${v}`}`, { method: 'POST' });
-  }
-
-  async pollStats() {
-    if ($('dock').classList.contains('min') || !this.opened) return;
-    try {
-      const d = await (await fetch('/stats')).json();
-      const mb = (n) => (n / 1048576).toFixed(1);
-      Object.assign(this.guiStat, {
-        cache: mb(d.pool_bytes), limit: mb(d.pool_limit), strips: d.pool_strips,
-        spans: d.canvas_spans, extent: d.canvas_extent, stack: d.stack_depth || '?',
-        fr: `${d.frames} / ${(d.bytes / 1024).toFixed(0)}`,
-      });
-      for (const k of Object.keys(this.guiStat)) this.guiCtl[`stat_${k}`]?.updateDisplay();
-      $('dstat').textContent = `帧 ${d.frames} · ${(d.bytes / 1024).toFixed(0)}KB · 池 ${d.pool_strips} 条 ${(d.pool_bytes / 1048576).toFixed(0)}MB · 校验 ${d.verify_ok}/${d.verify_bad}`;
-    } catch { /* 服务端还没起来 */ }
+  requestLayers() {
+    if (!this.opened || $('dock').hidden) return;
+    this.x.hj_layer_list();
+    this.drain();
   }
 
   // 自动脚本在 auto.js（按需加载）
@@ -850,6 +743,15 @@ class App {
   async boot() {
     const r = await WebAssembly.instantiateStreaming(fetch('viewer.wasm'), {});
     this.x = r.instance.exports;
+    const quality = $('quality');
+    const saved = localStorage.getItem('hjQuality');
+    if ([...quality.options].some(o => o.value === saved)) quality.value = saved;
+    quality.onchange = () => {
+      this.sendQuality();
+      localStorage.setItem('hjQuality', quality.value);
+      quality.blur();
+      this.focusIme();
+    };
     $('gear').onclick = () => $('panel').classList.toggle('on');
     $('go').onclick = () => { this.params.set('app', $('app').value); this.connect(); };
     $('tok').value = this.params.get('t') || '';
@@ -857,18 +759,13 @@ class App {
     this.bindInput();
     this.bindKeys();
     this.bindKeyboard();
-    const dock = $('dock');
-    const saved = localStorage.getItem('hjDockMin');
-    const min = saved === undefined ? innerWidth < 700 : saved === '1';
-    dock.classList.toggle('min', min);
-    $('dockbtn').textContent = min ? '▸' : '▾';
-    $('dockhead').onclick = () => this.toggleDock();
     setInterval(() => {
+      const h = this.hud, last = h.win[h.win.length - 1], moved = h.frames > last.frames;
+      h.win.push({ t: performance.now(), frames: h.frames, bytes: h.bytes });
+      if (h.win.length > 4) h.win.shift();
       this.showHud();
-      const dt = (performance.now() - this.hud.t0) / 1000;
-      if (dt > 3) { this.hud.t0 = performance.now(); this.hud.frames = 0; this.hud.bytes = 0; }
+      if (moved) this.requestLayers();
     }, 1000);
-    setInterval(() => this.pollStats(), 1000);
     addEventListener('resize', () => { if (this.W) this.layout(); });
     try { this.dev = !!(await (await fetch('/info')).json()).dev; } catch { this.dev = false; }   // 开发模式的 host 不要令牌
     if (this.dev) $('tok').placeholder = '开发模式：不需要令牌';

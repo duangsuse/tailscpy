@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State, WebSocketUpgrade};
-use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use hj_session::Host;
@@ -26,17 +26,7 @@ fn into(r: Resp) -> Response {
     let h = res.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(r.ctype));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    for (k, v) in r.headers {
-        if let (Ok(k), Ok(v)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
-            h.insert(k, v);
-        }
-    }
     res
-}
-
-/// 会阻塞的管理操作放到阻塞线程池，别占着异步运行时线程。
-async fn blocking(f: impl FnOnce() -> Resp + Send + 'static) -> Response {
-    into(tokio::task::spawn_blocking(f).await.unwrap_or_else(|_| Resp::text(500, "internal")))
 }
 
 pub fn router(host: Arc<Host>, webdir: PathBuf) -> Router {
@@ -47,10 +37,7 @@ pub fn router(host: Arc<Host>, webdir: PathBuf) -> Router {
         .route("/frames", get(|State(s): State<St>| async move { into(s.host.http_frames()) }))
         .route("/info", get(|State(s): State<St>| async move { into(s.host.http_info()) }))
         .route("/cert", get(|State(s): State<St>| async move { into(s.host.http_cert()) }))
-        .route("/tilemap", get(|State(s): State<St>| async move { into(s.host.http_tilemap()) }))
-        .route("/tune", get(|State(s): State<St>, Query(q): Q| async move { into(s.host.http_tune_get(&q)) }).post(|State(s): State<St>, Query(q): Q| async move { blocking(move || s.host.http_tune_post(&q)).await }))
-        .route("/shot", get(|State(s): State<St>| async move { into(s.host.http_shot(false)) }).post(|State(s): State<St>, b: Bytes| async move { into(s.host.http_post_blob("shot", b.to_vec())) }))
-        .route("/shot-long", get(|State(s): State<St>| async move { into(s.host.http_shot(true)) }).post(|State(s): State<St>, b: Bytes| async move { into(s.host.http_post_blob("shot-long", b.to_vec())) }))
+        .route("/shot", get(|State(s): State<St>| async move { into(s.host.http_shot()) }).post(|State(s): State<St>, b: Bytes| async move { into(s.host.http_post_blob("shot", b.to_vec())) }))
         .route("/report", post(|State(s): State<St>, b: Bytes| async move { into(s.host.http_post_blob("report", b.to_vec())) }))
         .route("/rec/start", post(|State(s): State<St>, Query(q): Q| async move { into(s.host.http_rec_start(&q)) }))
         .route("/rec/stop", post(|State(s): State<St>| async move { into(s.host.http_rec_stop()) }))

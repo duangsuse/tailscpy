@@ -3,26 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>活镜 mm1</title>
+<title>活镜</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
   #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
   .pane { position: relative; line-height: 0; }
-  .pane .lbl { position: absolute; top: 0; left: 0; z-index: 2; background: #000a; color: #fff; font: 11px/1.4 monospace; padding: 1px 5px; pointer-events: none; }
   #ov { position: absolute; left: 0; top: 0; pointer-events: none; background: transparent !important; }
   #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #000d; color: #fff; padding: 6px 12px; border-radius: 6px; z-index: 5; display: none; max-width: 90vw; white-space: pre-wrap; font: 13px/1.4 monospace; }
-  #dock { position: fixed; top: 6px; left: 6px; z-index: 4; background: #000d; border-radius: 8px; width: 280px; max-height: calc(100% - 12px); overflow: auto; }
-  #dock.min #dockbody { display: none; }
-  #dockhead { padding: 5px 10px; cursor: pointer; user-select: none; color: #9cf; font-weight: 600; }
-  #dockbody { padding: 0 8px 8px; }
+  #dock { padding: 0 8px 8px; pointer-events: none; overflow-wrap: anywhere; position: fixed; top: 6px; left: 6px; z-index: 4; background: #000d; border-radius: 8px; width: 280px; max-height: calc(100% - 12px); overflow: auto; }
+  #quality { pointer-events: auto; margin: 6px 0; font: inherit; }
   #layers { margin-top: 8px; font: 12px/1.6 monospace; }
   #layers .ly { display: flex; gap: 6px; align-items: center; padding: 1px 4px; }
   #layers .ly .n { flex: 1; white-space: nowrap; }
   #layers .ly .dot { width: 9px; height: 9px; border-radius: 5px; flex: none; }
-  #guibox { margin-top: 8px; }
-  #guibox .lil-gui { --width: 264px; --font-size: 11px; --input-font-size: 11px; --widget-height: 20px; --name-width: 52%; }
   #dstat { margin-top: 6px; color: #8d8; font: 11px/1.4 monospace; }
-  .help { color: #889; font-size: 11px; margin-top: 4px; }
   canvas { touch-action: none; image-rendering: pixelated; background: #000; display: block; user-select: none; -webkit-user-select: none; }
   #gear { position: fixed; top: 6px; right: 6px; z-index: 3; width: 32px; height: 32px; border-radius: 16px; border: 0; background: #0008; color: #fff; font-size: 16px; }
   #panel { position: fixed; top: 44px; right: 6px; z-index: 3; background: #000c; border-radius: 8px; padding: 10px; width: 260px; display: none; }
@@ -41,7 +35,7 @@
 </head>
 <body>
 <div id="stage">
-  <div class="pane" id="pane1"><canvas id="cv" width="16" height="16"></canvas><canvas id="ov"></canvas><div class="lbl" id="lbl1">活镜 mm1（无损 0px）</div></div>
+  <div class="pane" id="pane1"><canvas id="cv" width="16" height="16"></canvas><canvas id="ov"></canvas></div>
 </div>
 <div id="toast"></div>
 <button id="gear" aria-label="设置">⚙</button>
@@ -60,18 +54,18 @@
   </div>
   <div id="st"></div>
 </div>
-<div id="dock" class="min">
-  <div id="dockhead">合成层（只读） <span id="dockbtn">▸</span></div>
-  <div id="dockbody">
-    <div id="layers">（打开会话后显示）</div>
-    <div id="guibox"></div>
-    <div class="help">Alt+R 每帧操作线框 · Alt+L / Alt+G 展开/收起本列表 · Esc 返回 · 其余按键直通 B（Ctrl+C / Ctrl+V 同步剪贴板）</div>
-    <div id="dstat"></div>
-  </div>
+<div id="dock" hidden>
+  <div id="dstat"></div>
+  <label>运动画质 <select id="quality">
+    <option value="40">省流量 · Q40</option>
+    <option value="60" selected>均衡 · Q60</option>
+    <option value="85">高清 · Q85</option>
+    <option value="0">始终无损</option>
+  </select></label>
+  <div id="layers">等待图层统计…</div>
 </div>
 <textarea id="ime" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="键盘输入（发往 B）"></textarea>
 <div id="hud"></div>
-<script src="lil-gui.umd.min.js"></script>
 <script src="hj.js"></script>
 </body>
 </html>

@@ -165,6 +165,18 @@ export const installAuto = (app) => {
       const w0 = app.wire; e = kd({ code: 'KeyR', key: 'r', altKey: true });
       check('Alt+R 切换线框、不发给 B', app.wire !== w0 && e.defaultPrevented);
       app.toggleWire();
+      const dock = document.getElementById('dock');
+      const altL = () => kd({ code: 'KeyL', key: 'l', altKey: true });
+      check('默认隐藏图层面板', dock.hidden);
+      e = altL();
+      for (let i = 0; i < 40 && !app.layers.length; i++) await sleep(50);
+      const stat = document.getElementById('dstat').textContent;
+      check('Alt+L 显示图层统计', e.defaultPrevented && !dock.hidden && document.querySelector('#layers .ly'));
+      check('帧率、协议、主机', stat.includes('fps') && stat.includes(app.transport) && stat.includes(location.host), stat);
+      check('左下角只显示下行 KB/s', /^↓\d+KB\/s$/.test(document.getElementById('hud').textContent));
+      check('Alt+L 面板 fps 后跟 kbit/s', /\d+ fps · \d+ kbit\/s/.test(stat), stat);
+      altL();
+      check('Alt+L 收起', dock.hidden);
       // 8) B 端守门：HOME（3）、音量（24）、电源（26）被拦，回 Fault → 页面提示
       toasts.length = 0;
       app.x.hj_key(3, 1, 0, 0); app.flushInput(); await sleep(300);
@@ -197,58 +209,13 @@ export const installAuto = (app) => {
       app.x.hj_trace(0);
     } catch (e) { wire = { error: String(e) }; }
 
-    // 仅在隔离测试实例改全局参数；读回失败时也要恢复。
-    let tune = null;
-    try {
-      const key = 'zstd_level';
-      const read = async () => (await (await fetch('/tune')).json()).params.find(p => p.key === key).val;
-      const old = await read();
-      const want = old === 1 ? 3 : 1;
-      try {
-        if (!(await app.tuneCall(key, want)).ok) throw Error('写入失败');
-        tune = { key, old, want, val: await read() };
-      } finally {
-        if (!(await app.tuneCall(key, old)).ok || await read() !== old) throw Error('恢复失败');
-      }
-    } catch (e) { tune = { error: String(e) }; }
-
     app.showHud();
     const rep = {
       hud: document.getElementById('hud').textContent, stack: app.stack, kind, app: app.params.get('app'),
       w: app.W, h: app.H, steps, rx_frames: app.rx.frames, rx_kbytes: +(app.rx.bytes / 1024).toFixed(1),
-      final_hash: [app.x.hj_fb_hash(1), app.x.hj_fb_hash(0)], ua: navigator.userAgent, wire, tune, keys: app._keyChecks || null,
+      final_hash: [app.x.hj_fb_hash(1), app.x.hj_fb_hash(0)], ua: navigator.userAgent, wire, keys: app._keyChecks || null,
     };
     await new Promise((r) => document.getElementById('cv').toBlob((b) => fetch('/shot', { method: 'POST', body: b }).then(r, r), 'image/png'));
-    // 长截图：A 端从自己的 tile 地图拼出内容空间（= tile 地图的内部状态），交给 e2e 比对
-    try {
-      if (app.x.hj_longshot()) {
-        const lw = app.x.hj_shot_w(), lh = app.x.hj_shot_rows();
-        const px = new Uint8ClampedArray(app.x.memory.buffer, app.x.hj_shot_ptr(), lw * lh * 4);
-        // 视口部分（内容空间里 origin 起的 H 行）必须与实时帧缓冲逐像素相同 —— 这就是"长截图 = tile 地图"的验收
-        // 注意：比对必须在**同一个 tick** 里做完（先抓帧缓冲，再 await 存 PNG），
-        // 否则中间来一帧，实时画面就变了，比对会偶发地失败。
-        const meta = JSON.parse(app.str(app.x.hj_shot_meta_ptr(), app.x.hj_shot_meta_len()));
-        const voff = meta.origin - meta.lo;      // 视口第一行在长截图里的行号
-        let diff = -1;
-        if (voff >= 0 && voff + app.H <= lh) {
-          const fb = new Uint8ClampedArray(app.x.memory.buffer, app.x.hj_fb_ptr(), app.W * app.H * 4);
-          diff = 0;
-          for (let y = 0; y < app.H; y++) {
-            const o = (voff + y) * lw * 4;
-            let row = 0;
-            for (let i = 0; i < lw * 4; i++) if (px[o + i] !== fb[y * lw * 4 + i]) { row = 1; break; }
-            diff += row;
-          }
-        }
-        const lc = document.createElement('canvas'); lc.width = lw; lc.height = lh;
-        lc.getContext('2d').putImageData(new ImageData(px, lw, lh), 0, 0);
-        await new Promise((r) => lc.toBlob((b) => fetch('/shot-long', { method: 'POST', body: b }).then(r, r), 'image/png'));
-        rep.longshot = { w: lw, rows: lh, viewport_off: voff, viewport_diff_rows: diff, meta: app.str(app.x.hj_shot_meta_ptr(), app.x.hj_shot_meta_len()) };
-      }
-    } catch (e) { rep.longshot_error = String(e); }
-    // 同一时刻取一次 B 端的 tile 地图状态（换 App 之后 B 端就变了，所以要在这里取）
-    try { rep.tilemapB = await (await fetch('/tilemap')).json(); } catch (e) { rep.tilemapB = { error: String(e) }; }
-
     // 换 App：下拉框要真的换会话（B 端的 pkg 跟着变），再换回来
     let appSwitch = null;
     try {

@@ -2,7 +2,7 @@
 # 活镜 mm2 · B 端守护进程全套：WASM 查看器 + NDK .so + Kotlin dex，无构建系统。
 # 用法: ./build.sh [序列号]   有序列号则把产物推到 $MM2DIR（默认 /data/local/tmp/mm2/）。
 # 只想让正在用的实例换新版本：先 ./build.sh，再 ./run.sh <序列号> <端口>（run.sh 会在重启前把 out/ 推过去，不需要给 build.sh 序列号）。
-# 产物（都在 daemon/out/）: hj.dex  libhj_host.so  web/{index.html,hj.js,lil-gui.umd.min.js,viewer.wasm}
+# 产物（都在 daemon/out/）: hj.dex  libhj_host.so  web/{index.html,hj.js,viewer.wasm}
 set -eo pipefail
 ROOT=${0:A:h:h}   # 先算绝对路径再 cd（相对路径调用时 cd 之后 $0 会解析错）
 cd ${0:A:h}
@@ -12,11 +12,12 @@ D8=$SDK/build-tools/35.0.0/d8
 KC() { mise exec kotlin@2.4.21 -- kotlinc "$@"; }
 KLIB=$(mise exec kotlin@2.4.21 -- sh -c 'dirname $(dirname $(command -v kotlinc))')/lib
 mkdir -p out/web
+rm -f out/web/lil-gui.umd.min.js
 
 echo "== WASM 查看器"
 (cd $ROOT && cargo build --release -p hj-viewer --target wasm32-unknown-unknown 2>&1 | tail -12)
 cp ${CARGO_TARGET_DIR:-$ROOT/target}/wasm32-unknown-unknown/release/hj_viewer.wasm out/web/viewer.wasm
-cp $ROOT/viewer/web/index.html $ROOT/viewer/web/hj.js $ROOT/viewer/web/auto.js $ROOT/viewer/web/lil-gui.umd.min.js out/web/
+cp $ROOT/viewer/web/index.html $ROOT/viewer/web/hj.js $ROOT/viewer/web/auto.js out/web/
 # 版本戳：页面左下角和 run.sh 都会显示，一眼看出跑的是不是最新构建
 echo "$(date '+%m-%d %H:%M') $(git -C $ROOT rev-parse --short HEAD)$(git -C $ROOT diff --quiet HEAD -- 2>/dev/null || echo '+未提交')" > out/web/build.txt
 

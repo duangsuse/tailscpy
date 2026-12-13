@@ -46,7 +46,7 @@ if [ -n "$SER" ]; then
       else
         ok "e2e 真机跑通（$frames 帧）"
       fi
-      grep -E "0px 校验|触摸→首个变化帧|页面收到|长截图的视口|tile 地图对账" /tmp/mm2/e2e.log | sed 's/^/    /'
+      grep -E "0px 校验|触摸→首个变化帧|页面收到" /tmp/mm2/e2e.log | sed 's/^/    /'
     else
       bad "e2e 真机（见 /tmp/mm2/e2e.log）"; tail -5 /tmp/mm2/e2e.log | sed 's/^/    /'
     fi

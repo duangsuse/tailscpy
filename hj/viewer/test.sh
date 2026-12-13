@@ -63,12 +63,4 @@ bad += bool(leaked)
 assert not bad, f"{bad} 项注入核对失败；mock.log 里的注入：{inj}"
 PY
 
-echo "== tile 地图对账（B 端 /tilemap vs A 端自己的地图）"
-python3 - "$PORT" <<'PY'
-import json, sys, urllib.request
-port = sys.argv[1]
-b = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/tilemap"))
-print("B 端:", json.dumps(b)[:200])
-assert "origin" in b, "B 端 /tilemap 缺 origin"
-PY
 echo "OK"
