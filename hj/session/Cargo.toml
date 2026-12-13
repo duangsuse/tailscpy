@@ -1,0 +1,11 @@
+[package]
+name = "hj-session"
+version = "0.1.0"
+edition = "2024"
+description = "活镜会话层：编码调度、背压、输入队列、统计、录制；只依赖 Transport / Platform 两个 trait，不含网络与 JNI"
+
+[dependencies]
+hj-proto = { path = "../../proto" }
+hjvc = { path = "../../hjvc" }
+png = "0.17"
+flate2 = "1"

@@ -1,0 +1,35 @@
+[package]
+name = "hj-host"
+version = "0.1.0"
+edition = "2024"
+description = "活镜 B 端 JNI 层：把 Kotlin 守护进程（app_process）接到 hj-session / hj-transport；cdylib = libhj_host.so"
+
+[lib]
+name = "hj_host"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hj-session = { path = "session" }
+hj-transport = { path = "transport" }
+hj-proto = { path = "../proto" }
+jni = "0.21"
+
+[workspace]
+members = ["../proto", "../hjvc", "session", "transport", "viewer", "bench"]
+resolver = "3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# dev / test 构建的体积：默认 debuginfo=2 会让每个测试 / 示例二进制（每个 tests/*.rs、每个 example 都是一份完整静态链接）达 50–110MB，
+# 编译缓存里同一个 crate 还有多份。line-tables-only 保留 panic / backtrace 的文件行号，体积约 −30%（单次干净构建 1.7G → 1.2G）；
+# 依赖包不带调试信息。要用调试器逐变量调试：CARGO_PROFILE_DEV_DEBUG=2 cargo test …
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
