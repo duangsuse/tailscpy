@@ -9,14 +9,14 @@
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--app", default="com.miui.calculator"); ap.add_argument("--auto", default="calc", choices=["calc", "scroll", "fling", "wheel", "back", "canvas", "drag3s"])   # mm1 查看器支持的脚本
+ap.add_argument("--app", default="com.miui.calculator"); ap.add_argument("--auto", default="calc", choices=["calc", "scroll", "fling", "wheel", "back", "canvas", "drag3s", "keys"])   # mm1 查看器支持的脚本
 ap.add_argument("--port", type=int, default=int(os.environ.get("MM2_PORT", "8765"))); ap.add_argument("--phone", default="")
 ap.add_argument("--w", type=int, default=540); ap.add_argument("--h", type=int, default=1200); ap.add_argument("--dpi", type=int, default=240)
 ap.add_argument("--serial", default=""); ap.add_argument("--fps", type=int, default=0); ap.add_argument("--no-verify", action="store_true"); ap.add_argument("--timeout", type=int, default=120); ap.add_argument("--hold", type=int, default=0, help="报告后保持会话 N 秒（便于另开终端 screencap 对照）")
 ap.add_argument("--rec", action="store_true", help="录语料：会话开始即录编码输入帧（带时间戳），结束后拉回 --corpus/trace/<设备>/<包>/<场景>/<批次>/")
 ap.add_argument("--corpus", default=os.path.expanduser("~/corpus"))
 a = ap.parse_args()
-try: tok = open(f"/tmp/mm2/token.{a.port}").read().strip()
+try: tok = open(os.path.join(os.environ.get("MM2_RUN", "/tmp/mm2"), f"token.{a.port}")).read().strip()
 except OSError: tok = ""
 try: dev_mode = json.load(urllib.request.urlopen(f"http://localhost:{a.port}/info", timeout=3)).get("dev")
 except Exception: dev_mode = False
@@ -47,10 +47,18 @@ if a.phone:
     subprocess.run(adb + ["shell", "input", "keyevent", "KEYCODE_WAKEUP"], capture_output=True)
     subprocess.run(adb + ["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url.replace("&", "\\&"), "com.android.chrome"], check=True, capture_output=True)
 else:
-    exe = shutil.which("google-chrome-stable") or shutil.which("chromium") or sys.exit("没有 Chrome")
-    prof = tempfile.mkdtemp()
-    p = subprocess.Popen([exe, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={prof}", f"--window-size={a.w + 40},{a.h + 100}"] + ([f"--unsafely-treat-insecure-origin-as-secure={base}"] if os.environ.get("HJ_HOST") else []) + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    cleanup.append(p.terminate)
+    headed = os.environ.get("HJ_HEADED") == "1"   # 有头：x11 窗口里跑真实 Chromium（给人看测试过程），不做后台节流
+    exe = (shutil.which("chromium") if headed else None) or shutil.which("google-chrome-stable") or shutil.which("chromium") or sys.exit("没有 Chrome")
+    prof = tempfile.mkdtemp(prefix="hj-e2e-chrome-")   # 每次 50–150MB（组件 / Safe Browsing / Widevine 都会下载）；以前从不删，TMPDIR 下攒了 4.7GB
+    hopt = (["--ozone-platform=x11", "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--window-position=" + os.environ.get("HJ_WINPOS", "60,40")]
+            if headed else ["--headless=new", "--disable-gpu"]) + ["--disable-component-update", "--disable-background-networking", "--disable-sync"]   # 不下载组件 / Safe Browsing 更新：全新 profile 每次都会下 50–100MB
+    p = subprocess.Popen(([shutil.which("prime-run")] if headed and shutil.which("prime-run") else []) + [exe] + hopt + ["--no-sandbox", f"--user-data-dir={prof}", f"--window-size={a.w + 40},{a.h + 100}"] + ([f"--unsafely-treat-insecure-origin-as-secure={base}"] if os.environ.get("HJ_HOST") else []) + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, TMPDIR=prof))   # TMPDIR=prof：Chrome 的 com.google.Chrome.* 临时目录也随 profile 一起删
+    def reap():
+        p.terminate()
+        try: p.wait(timeout=10)
+        except subprocess.TimeoutExpired: p.kill(); p.wait()
+        shutil.rmtree(prof, ignore_errors=True)
+    cleanup.append(reap)
 t0 = time.time(); s = None
 try:
     while time.time() - t0 < a.timeout:
@@ -69,6 +77,7 @@ if a.rec:
         print(f"录制完成 {j} → {rec_local}")
     except Exception as e:
         print(f"!! 录制收尾失败: {e}")
+KEYS_FAILED = False
 if not s or not s.get("report"): sys.exit(f"超时没有报告。服务端统计: {json.dumps(s)[:600] if s else None}")
 r = s["report"]
 print(f"== {r['app']} {r['w']}x{r['h']}  {a.auto}  UA …{r['ua'][-60:]}")
@@ -108,6 +117,11 @@ if r.get("wire"):
     else:
         n = w.get("rects", 0)
         print(f"r 键线框：A 端这一帧的操作矩形 {n} 个" + (" ✔" if n > 0 else "（没有记录到操作）"))
+if r.get("keys"):
+    bad = [c for c in r["keys"] if not c["ok"]]
+    for c in r["keys"]: print(f"  {'✔' if c['ok'] else '✘'} {c['name']}" + (f"  → {c['detail'][:120]}" if not c["ok"] and c.get("detail") else ""))
+    print(f"键盘 / 剪贴板：{len(r['keys']) - len(bad)}/{len(r['keys'])} 项通过")
+    if bad: print("!! 键盘 / 剪贴板检查有失败项"); KEYS_FAILED = True
 if r.get("transport"): print(f"传输：{r['transport']}")
 if r.get("pred"):
     pr = r["pred"]
@@ -222,6 +236,6 @@ if a.auto == "back":
         print(f"{st['name']:16} {st.get('depth', ''):>4} {len(rs):>4} {kb('bytes'):>8.1f} {kb('b_hist'):>7.1f} {kb('b_pool'):>7.1f} {kb('b_lit_ui') + kb('b_lit_img'):>8.1f} {sum(g(x, 'pool_rows') for x in rs):>5}  {st.get('top', '')}")
     print(f"左下角 HUD：{r.get('hud')!r}")
     print(f"池：{s['pool_strips']} 条 {s['pool_bytes'] / 1048576:.0f}MB；B 最后报告的栈深度 {s.get('stack_depth')}（{s.get('stack_top')}）")
-ok = s.get("verify_bad", 0) == 0 and s.get("verify_ok", 0) > 0
+ok = s.get("verify_bad", 0) == 0 and s.get("verify_ok", 0) > 0 and not KEYS_FAILED
 print(f"0px 校验（A 帧缓冲哈希 == B 镜像哈希）: 通过 {s.get('verify_ok','?')}，失败 {s.get('verify_bad','?')}，丢失 {s.get('verify_lost','?')}" + ("  ✔" if ok else "  ✘✘✘"))
 sys.exit(0 if ok else 1)

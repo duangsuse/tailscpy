@@ -68,8 +68,14 @@ fun dispatch(pf: Platform, kind: Int, b: ByteBuffer, o: Int, len: Int) {
         }
         2 -> { pf.capture.close(); input.reset(); pf.settings.restore(); log("会话关闭") }
         3 -> input.touch(b.get(o).toInt() and 255, b.get(o + 1).toInt(), b.getFloat(o + 4), b.getFloat(o + 8))   // id phase pressure pad x y t
-        4 -> input.key(b.getShort(o).toInt() and 0xffff, b.get(o + 2).toInt() != 0)
+        4 -> input.key(b.getShort(o).toInt() and 0xffff, b.get(o + 2).toInt() != 0, if (len >= 10) b.getShort(o + 8).toInt() and 0xffff else 0)   // code down pad t(u32) meta
         5 -> input.wheel(b.getFloat(o), b.getFloat(o + 4), b.getFloat(o + 8), b.getFloat(o + 12))   // 滚轮：不阻塞，见 ShellInput.wheel
+        7 -> input.clipSet(String(ByteArray(len) { b.get(o + it) }, Charsets.UTF_8))   // 把 B 的剪贴板设成这段文字
+        8 -> { // 读剪贴板：binder 调用放手势线程，命令泵不等；结果经 Native.clipReply 回 Rust
+            val rid = b.getInt(o)
+            input.later { Native.clipReply(rid, try { input.clipGet() } catch (e: Throwable) { null }) }
+        }
+        9 -> input.text(String(ByteArray(len) { b.get(o + it) }, Charsets.UTF_8))   // 在焦点处输入文字
         6 -> { // 手势: kind pad ms(u16) + 4×f32。带时间的手势放到手势线程，命令泵不能睡
             val k = b.get(o).toInt(); val ms = b.getShort(o + 2).toInt() and 0xffff
             val a = b.getFloat(o + 4); val c = b.getFloat(o + 8); val d = b.getFloat(o + 12); val e = b.getFloat(o + 16)

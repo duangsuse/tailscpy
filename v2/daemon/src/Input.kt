@@ -1,8 +1,13 @@
 package hj
 
+import android.content.ClipData
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.InputEvent
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import java.util.concurrent.Executors
@@ -54,12 +59,52 @@ class ShellInput(private val env: ShellEnv, private val cap: Capture, private va
         }
     }
 
-    @Synchronized override fun key(code: Int, down: Boolean) {
+    // 按键重复：同一个键没抬起就又来了 DOWN = 长按重复（repeat 递增，downTime 不变），应用据此区分「按住」与「再按一次」
+    private var keyCode = -1; private var keyDownTime = 0L; private var keyRepeat = 0
+
+    @Synchronized override fun key(code: Int, down: Boolean, meta: Int) {
         if (cap.displayId < 0) return
         val now = SystemClock.uptimeMillis()
-        val e = KeyEvent(now, now, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, 0, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD)
+        val downTime: Long
+        if (down) {
+            if (code == keyCode) keyRepeat++ else { keyCode = code; keyDownTime = now; keyRepeat = 0 }
+            downTime = keyDownTime
+        } else {
+            downTime = if (code == keyCode) keyDownTime else now
+            if (code == keyCode) keyCode = -1
+        }
+        val e = KeyEvent(downTime, now, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, if (down) keyRepeat else 0, meta, -1, 0, 0, InputDevice.SOURCE_KEYBOARD)
         send(e)
         if (!down) a11y.poke()
+    }
+
+    // 剪贴板服务按「调用包名」校验：用 ShellContext 自己构造（系统上下文取出的实例包名是 android，会被 AppOps 拒绝）
+    private val clip: android.content.ClipboardManager? by lazy {
+        try {
+            android.content.ClipboardManager::class.java.getDeclaredConstructor(Context::class.java, Handler::class.java)
+                .also { it.isAccessible = true }.newInstance(env.ctx, Handler(Looper.getMainLooper()))
+        } catch (e: Throwable) { log("剪贴板服务不可用: $e"); null }
+    }
+
+    override fun clipSet(s: String) {
+        try { clip?.setPrimaryClip(ClipData.newPlainText("hj", s)) } catch (e: Throwable) { log("写剪贴板失败: $e") }
+    }
+
+    override fun clipGet(): String? = try {
+        clip?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(env.ctx)?.toString()
+    } catch (e: Throwable) { log("读剪贴板失败: $e"); null }
+
+    @Synchronized override fun text(s: String) {
+        if (cap.displayId < 0 || s.isEmpty()) return
+        // 纯 ASCII 且虚拟键盘字符表映射得出来 → 逐键注入（大写 / 符号带 Shift，应用看到的就是真按键）；
+        // 其余（中文、emoji、控制字符）整段写剪贴板再按 PASTE
+        val evs = if (s.all { it.code in 32..126 || it == '\n' }) KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(s.toCharArray()) else null
+        if (evs != null) { for (e in evs) send(e); a11y.poke(); return }
+        clipSet(s)
+        val now = SystemClock.uptimeMillis()
+        send(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD))
+        send(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PASTE, 0, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD))
+        a11y.poke()
     }
 
     override fun later(f: () -> Unit) = gest.execute { try { f() } catch (e: Throwable) { log("手势出错: $e") } }
@@ -121,7 +166,7 @@ class ShellInput(private val env: ShellEnv, private val cap: Capture, private va
         touch(WHEEL_ID, 1, nx, ny)
     }
 
-    override fun back() { key(KeyEvent.KEYCODE_BACK, true); key(KeyEvent.KEYCODE_BACK, false) }
+    override fun back() { key(KeyEvent.KEYCODE_BACK, true, 0); key(KeyEvent.KEYCODE_BACK, false, 0) }
 
     override fun tap(x: Float, y: Float) { touch(0, 0, x, y); Thread.sleep(30); touch(0, 2, x, y) }
 
@@ -134,5 +179,5 @@ class ShellInput(private val env: ShellEnv, private val cap: Capture, private va
         touch(0, 2, x1, y1)
     }
 
-    @Synchronized override fun reset() { pointers.clear(); wheelDown = false; remX = 0f; remY = 0f; justPressed = false; wheelTick?.cancel(false); wheelTick = null }
+    @Synchronized override fun reset() { keyCode = -1; pointers.clear(); wheelDown = false; remX = 0f; remY = 0f; justPressed = false; wheelTick?.cancel(false); wheelTick = null }
 }

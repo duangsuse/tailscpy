@@ -119,6 +119,64 @@ export const installAuto = (app) => {
       }, 3000);
       st.fps = +(fr * 1000 / ms).toFixed(1); st.drag_ms = Math.round(ms); st.drag_frames = fr;
       steps.push(st);
+    } else if (kind === 'keys') {
+      // 键盘 / 文字 / 剪贴板：真的派发键盘事件、输入法提交、paste 事件，走 wasm → WS → 假 B 端（它把收到的注入打到 mock.log，viewer/test.sh 据此核对）
+      const checks = (app._keyChecks = []);
+      const check = (name, ok, detail = '') => checks.push({ name, ok: !!ok, detail: String(detail) });
+      const kd = (init) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); window.dispatchEvent(e); return e; };
+      const ku = (init) => window.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, ...init }));
+      const ime = document.getElementById('ime');
+      let local = null;
+      app.writeLocalClip = async (t) => { local = t; return true; };   // 无头浏览器没有剪贴板权限：截下要写进本机剪贴板的文字
+      const toasts = [];
+      const toast0 = app.toast.bind(app);
+      app.toast = (t, ms) => { toasts.push(t); toast0(t, ms); };
+
+      // 1) 特殊键：回车（按下 + 抬起）、Shift+方向键（带 meta）、按住退格重复
+      let e = kd({ code: 'Enter', key: 'Enter' }); ku({ code: 'Enter', key: 'Enter' });
+      check('Enter 被拦下（不让输入框换行）', e.defaultPrevented);
+      kd({ code: 'ArrowLeft', key: 'ArrowLeft', shiftKey: true }); ku({ code: 'ArrowLeft', key: 'ArrowLeft', shiftKey: true });
+      kd({ code: 'Backspace', key: 'Backspace' }); kd({ code: 'Backspace', key: 'Backspace', repeat: true }); ku({ code: 'Backspace', key: 'Backspace' });
+      // 2) 可打印字符：输入框收到文字 → Text；输入法：组合期间不发，提交时发
+      ime.value = 'ab'; ime.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'b' }));
+      ime.value = 'ni'; ime.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', isComposing: true }));
+      check('输入法组合期间没有发出文字', ime.value === 'ni');
+      ime.value = '你好'; ime.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '你好' }));
+      check('提交后输入框已清空', ime.value === '');
+      // 3) Ctrl+A / Ctrl+C：Ctrl+C 之后自动向 B 要剪贴板并写回本机
+      e = kd({ code: 'KeyA', key: 'a', ctrlKey: true });
+      check('Ctrl+A 被转发（不触发浏览器全选）', e.defaultPrevented);
+      e = kd({ code: 'KeyC', key: 'c', ctrlKey: true });
+      check('Ctrl+C 被转发', e.defaultPrevented);
+      await sleep(700);
+      check('Ctrl+C 后本机剪贴板拿到 B 的选中文字', local === 'mock-selected-text 选中的文字', local);
+      // 4) Ctrl+V 不拦（让浏览器出 paste 事件）；paste 事件 → 写 B 剪贴板 + Ctrl+V
+      e = kd({ code: 'KeyV', key: 'v', ctrlKey: true });
+      check('Ctrl+V 没被拦（浏览器要自己出 paste 事件）', !e.defaultPrevented);
+      const dt = new DataTransfer(); dt.setData('text/plain', '来自A的剪贴板\nline2');
+      window.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+      // 5) 面板按钮同样的通路：B→本机
+      local = null; app.pullClip(); await sleep(400);
+      check('B→本机：读回刚才粘贴的文字', local === '来自A的剪贴板\nline2', local);
+      // 6) 其它 Ctrl 组合归浏览器（Ctrl+R 不能被吞）
+      e = kd({ code: 'KeyR', key: 'r', ctrlKey: true });
+      check('Ctrl+R 留给浏览器', !e.defaultPrevented);
+      // 7) Alt+R 是面板热键（线框），不发给 B；单独的 r 现在是文字
+      const w0 = app.wire; e = kd({ code: 'KeyR', key: 'r', altKey: true });
+      check('Alt+R 切换线框、不发给 B', app.wire !== w0 && e.defaultPrevented);
+      app.toggleWire();
+      // 8) B 端守门：HOME（3）、音量（24）、电源（26）被拦，回 Fault → 页面提示
+      toasts.length = 0;
+      app.x.hj_key(3, 1, 0, 0); app.flushInput(); await sleep(300);
+      check('B 拦下 HOME 键并回报', toasts.some((t) => t.includes('不在放行列表')), toasts.join(' | '));
+      toasts.length = 0;
+      app.x.hj_key(26, 1, 0, 0); app.x.hj_key(24, 1, 0, 0); app.flushInput(); await sleep(300);
+      check('B 拦下电源 / 音量键并回报', toasts.some((t) => t.includes('不在放行列表')), toasts.join(' | '));
+      // 9) 超长剪贴板在 A 端就拒绝，不发
+      toasts.length = 0;
+      check('超长剪贴板被页面拒绝', app.pushClip('x'.repeat(61000)) === false && toasts.some((t) => t.includes('太长')), toasts.join(' | '));
+      await sleep(300);
+      steps.push({ name: 'keys', kbytes: 0, checks: checks.length, failed: checks.filter((c) => !c.ok).length });
     } else if (kind === 'calc') {
       for (const r of [0.678, 0.755, 0.833, 0.911]) {
         for (const c of [0.32, 0.5, 0.67, 0.83]) steps.push(await app.step(`tap(${c},${r})`, app.tap(app.W * c, app.H * r)));
@@ -162,7 +220,7 @@ export const installAuto = (app) => {
     const rep = {
       hud: document.getElementById('hud').textContent, stack: app.stack, kind, app: app.params.get('app'),
       w: app.W, h: app.H, steps, rx_frames: app.rx.frames, rx_kbytes: +(app.rx.bytes / 1024).toFixed(1),
-      final_hash: [app.x.hj_fb_hash(1), app.x.hj_fb_hash(0)], ua: navigator.userAgent, wire, tune,
+      final_hash: [app.x.hj_fb_hash(1), app.x.hj_fb_hash(0)], ua: navigator.userAgent, wire, tune, keys: app._keyChecks || null,
     };
     await new Promise((r) => document.getElementById('cv').toBlob((b) => fetch('/shot', { method: 'POST', body: b }).then(r, r), 'image/png'));
     // 长截图：A 端从自己的 tile 地图拼出内容空间（= tile 地图的内部状态），交给 e2e 比对

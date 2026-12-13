@@ -76,7 +76,10 @@ pub enum Input {
     Wheel(Wheel),
     /// B 端合成的手势，A 不必串流原始采样。
     Gesture(Gesture),
+    /// 在焦点处输入一段文字（ASCII 逐键注入，其余走「写剪贴板 + 粘贴」）。
     Text(String),
+    /// 把 B 的剪贴板设成这段文字，不粘贴。与 `Key` 在同一个 `InputFrame` 里按序执行，所以「Clip + Ctrl+V」不会乱序。
+    Clip(String),
 }
 
 /// 单指采样；多指由 B 按 id 聚合成 MotionEvent。坐标是虚拟屏设备像素。
@@ -113,9 +116,10 @@ impl Phase {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Key {
-    /// Android KEYCODE_*。虚拟屏没有 HOME，返回就是 KEYCODE_BACK。
+    /// Android KEYCODE_*。虚拟屏没有 HOME，返回就是 KEYCODE_BACK。B 只放行白名单键码（`hj_session::keys`），其余回 `Event::Fault`。
     pub code: u16,
     pub down: bool,
+    /// Android `META_*_ON` 位（SHIFT 0x1、ALT 0x2、CTRL 0x1000、CAPS 0x100…；B 会屏蔽 u16 以外和未知位）。
     pub meta: u16,
     pub t: Ms,
 }
@@ -258,6 +262,8 @@ pub enum Req {
     /// 连接/会话开始时上报 A 持久缓存里的精灵。
     Inventory { sid: Sid, have: Vec<Hash> },
     Debug(DebugCmd),
+    /// 读 B 的剪贴板（需要会话）→ [`Res::Clip`]。
+    ClipGet,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -293,6 +299,8 @@ pub enum Res {
     Apps(Vec<AppInfo>),
     Sessions(Vec<SessionInfo>),
     LayerList(Vec<LayerInfo>),
+    /// B 剪贴板里的文字（空串 = 剪贴板为空或不是文本）。
+    Clip(String),
 }
 
 /// 一个合成层的现状。idx 稳定（编码器的层表），只增不改。

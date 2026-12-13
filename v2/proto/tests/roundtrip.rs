@@ -33,6 +33,8 @@ fn ups() -> Vec<Up> {
                 Input::Gesture(Gesture::Scroll { at: pt, dx: 0.0, dy: -400.0, ms: 300 }),
                 Input::Gesture(Gesture::Back),
                 Input::Text("你好".into()),
+                Input::Clip("复制\n的内容 abc".into()),
+                Input::Key(Key { code: 50, down: false, meta: 0x1000, t: 8 }),
             ],
         }),
         Up::Shown(Shown { sid: 1, fid: 100, t: 123_456, decode_us: 5000 }),
@@ -66,6 +68,7 @@ fn clients() -> Vec<ClientMsg> {
         req(Req::Resync { sid: 1, what: Resync::Cache }),
         req(Req::Inventory { sid: 1, have: vec![H] }),
         req(Req::Debug(DebugCmd::List)),
+        req(Req::ClipGet),
         ClientMsg::Ping { t: 99 },
     ]
 }
@@ -91,6 +94,8 @@ fn servers() -> Vec<ServerMsg> {
         res(Ok(Res::Apps(vec![AppInfo { pkg: "p".into(), label: "设置".into(), user: 0, icon: H }]))),
         res(Ok(Res::Sessions(vec![SessionInfo { sid: 1, pkg: "p".into(), user: 0, state: SessionState::Detached }]))),
         res(Ok(Res::LayerList(vec![LayerInfo { idx: 3, name: "literal-ui".into(), kind: Layer::Layout, px: 2_000_000, rects: 41 }, LayerInfo { idx: 4, name: "literal-image".into(), kind: Layer::Sprite, px: 0, rects: 0 }]))),
+        res(Ok(Res::Clip("B 的剪贴板".into()))),
+        res(Ok(Res::Clip(String::new()))),
         ServerMsg::Pong { t: 99, host: 1_000_000 },
         ServerMsg::Ev(Event::Foreground { sid: 1, pkg: "p".into(), at_root: true }),
         ServerMsg::Ev(Event::Stack { sid: 1, depth: 3, top: "com.android.settings/.SubSettings".into() }),

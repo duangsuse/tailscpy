@@ -39,8 +39,11 @@ JS 全部 ES6：`class` / `let` / `const` / 箭头函数 / 模板串 / `for...of
 | 拖动 | `Touch Down / Move… / Up`，用 `getCoalescedEvents()` 合批成一个 `InputFrame` | `t` = A 的 `performance.now()`，B 用时钟偏移换算 |
 | 滚轮 | `Wheel{at, dx, dy, t}` | B 端 `Scroller`（[40-host](40-host.md) §2.3）：滚轮优先，无效则 `ACTION_SCROLL`；到边时吞掉越界增量（[§5.4](#54-滚动条与边缘回弹叠加层f1)） |
 | 右键 / Esc / 浏览器后退 | `Gesture::Back` | 见下 |
-| 键盘 | `Key{code, down, meta}` | 只在 `Event::Focus{editable:true}` 时把可打印字符当 `Text` |
-| Ctrl+C / Ctrl+V | `ClipGet` → 写系统剪贴板；读系统剪贴板 → `ClipSet` → 再发 Ctrl+V 的 `Key` | 需要用户手势才能访问剪贴板 API |
+| 键盘 | 特殊键（回车 / 退格 / Tab / 方向 / 翻页 / Home / End / Del / Ins / F1–F4、F6–F10）→ `Key{code, down, meta}`（按下、抬起、按住重复都发，Shift / Alt / Ctrl 进 `meta`）；可打印字符与输入法提交 → `Text` | **已实现，始终直通**（没做 `Event::Focus` 门控：B 没有输入框焦点时这些键只是被应用忽略）。可打印字符不监听 keydown，而是一个隐藏 `<textarea id=ime>` 收 `input` / `compositionend`，所以中文输入法可用；组合期间不发，提交时发。F5 / F11 / F12 留给浏览器。**面板热键因此改成 Alt+R / Alt+L / Alt+G**（原 r / l / g 是可打印字符） |
+| Ctrl+A / X / Z / Y | `Key` + `meta=CTRL` | 其余 Ctrl 组合（Ctrl+R 刷新、Ctrl+W…）归浏览器 |
+| Ctrl+V | 浏览器的 `paste` 事件（不需要剪贴板权限）→ `Input::Clip(文本)` + `Key(V, CTRL)` 同一批 | 本机 → B。文本上限 60 000 字节，超了页面直接提示、不发 |
+| Ctrl+C / Ctrl+X | `Key(C/X, CTRL)` → 250 ms 后 `Req::ClipGet` → `Res::Clip` → `navigator.clipboard.writeText`（不可用时退 `execCommand('copy')`） | B → 本机；B 剪贴板为空时不覆盖本机剪贴板，只提示 |
+| 面板按钮 | 回车 / 退格 / 方向 / 翻页 / 全选 / 菜单；「⌨ 输入文字」（触屏上弹软键盘）；「剪贴板 本机→B」（`navigator.clipboard.readText`，需要权限）、「剪贴板 B→本机」 | 触屏没有物理键盘时用 |
 
 ### 4.1 返回与浏览器 history（U5）
 

@@ -28,6 +28,7 @@ pub mod flag {
     pub const CLOSED: u32 = 32; // B 端结束了会话/拒绝
     pub const LAYERS: u32 = 64; // 只读层列表更新
     pub const STACK: u32 = 128; // Activity 栈深度变了
+    pub const CLIP: u32 = 256; // 收到 B 的剪贴板文字（`hj_clip_ptr/len`）
 }
 
 struct Viewer {
@@ -39,6 +40,8 @@ struct Viewer {
     events: Vec<Input>,
     status: String,
     apps: String,
+    /// 最近一次 `Res::Clip`（B 剪贴板里的文字）。
+    clip: String,
     fid: Fid,
     hash: u64,
     frames: u32,
@@ -82,7 +85,7 @@ struct Pred {
 thread_local! {
     static V: RefCell<Viewer> = const { RefCell::new(Viewer {
         dec: None, out: Vec::new(), sid: 0, rid: 0, verify: false, events: Vec::new(),
-        status: String::new(), apps: String::new(), fid: 0, hash: 0, frames: 0,
+        status: String::new(), apps: String::new(), clip: String::new(), fid: 0, hash: 0, frames: 0,
         resyncing: false, seen: 0, layers: String::new(), stack_depth: 0, stack_top: String::new(), want: true,
         shot: Vec::new(), shot_meta: String::new(),
         pred: Pred { on: true, active: false, epoch: 0, recent: std::collections::VecDeque::new(), lat: 80.0, gain: [1.0, 1.0], origins: std::collections::VecDeque::new(), inputs: std::collections::VecDeque::new(), view: Vec::new(), d: 0, miss: 0 },
@@ -158,6 +161,10 @@ impl Viewer {
             ServerMsg::Res { res: Ok(Res::LayerList(l)), .. } => {
                 self.layers = l.iter().map(|i| format!("{}\t{}\t{}\t{}\n", i.idx, i.name, i.px, i.rects)).collect();
                 flag::LAYERS
+            }
+            ServerMsg::Res { res: Ok(Res::Clip(t)), .. } => {
+                self.clip = t;
+                flag::CLIP
             }
             ServerMsg::Res { res: Err(f), .. } => {
                 self.status = format!("请求失败：{:?} {}", f.code, f.msg);
@@ -449,6 +456,52 @@ pub extern "C" fn hj_gesture(kind: u32, x: f32, y: f32, a: f32, b: f32, ms: u32)
         _ => Gesture::Back,
     };
     with(|v| v.events.push(Input::Gesture(g)));
+}
+
+/// 键盘：`code` = Android KEYCODE_*，`meta` = Android META_*_ON 位。B 只放行白名单键码（`hj_session::keys`），其余回 `Event::Fault`。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_key(code: u32, down: u32, meta: u32, t_ms: u32) {
+    with(|v| v.events.push(Input::Key(Key { code: code as u16, down: down != 0, meta: meta as u16, t: t_ms })));
+}
+
+/// 在 B 的焦点处输入一段 UTF-8 文字（IME 提交的内容 / 可打印字符）。
+///
+/// # Safety
+/// `p` 指向 `n` 字节。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hj_text(p: *const u8, n: usize) {
+    let t = text(p, n);
+    with(|v| v.events.push(Input::Text(t)));
+}
+
+/// 把 B 的剪贴板设成这段 UTF-8 文字（和后面的按键在同一批输入里按序执行）。
+///
+/// # Safety
+/// `p` 指向 `n` 字节。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hj_clip_set(p: *const u8, n: usize) {
+    let t = text(p, n);
+    with(|v| v.events.push(Input::Clip(t)));
+}
+
+/// 读 B 的剪贴板：应答到了 `hj_on_message` 返回 `flag::CLIP`，文字在 `hj_clip_ptr/len`。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_clip_get() {
+    with(|v| {
+        if v.sid != 0 {
+            v.req(Req::ClipGet);
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_clip_ptr() -> *const u8 {
+    with(|v| v.clip.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_clip_len() -> usize {
+    with(|v| v.clip.len())
 }
 
 #[unsafe(no_mangle)]

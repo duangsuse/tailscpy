@@ -16,11 +16,18 @@ interface Capture {
     fun close()
 }
 
-/** 触摸 / 滚轮 / 按键 / 手势注入，只发往虚拟屏。命令泵线程上的调用绝不能睡；带时间的手势用 [later]。 */
+/** 触摸 / 滚轮 / 按键 / 文字 / 剪贴板 / 手势注入，只发往虚拟屏。命令泵线程上的调用绝不能睡；带时间的手势用 [later]。 */
 interface Input {
     /** phase: 0 Down 1 Move 2 Up 3 Cancel。多指按 id 聚合。 */
     fun touch(id: Int, phase: Int, x: Float, y: Float)
-    fun key(code: Int, down: Boolean)
+    /** meta = Android `META_*_ON` 位（Ctrl+C 之类靠它，不另发修饰键事件）。 */
+    fun key(code: Int, down: Boolean, meta: Int = 0)
+    /** 在焦点处输入文字：ASCII 逐键注入，其余「写剪贴板 + 粘贴」（会覆盖 B 的剪贴板）。不阻塞。 */
+    fun text(s: String)
+    /** 把 B 的剪贴板设成 [s]（不粘贴）。 */
+    fun clipSet(s: String)
+    /** B 的剪贴板文字；空或不是文本返回 null。一次 binder 调用，放在手势线程上调。 */
+    fun clipGet(): String?
     /** 滚轮：内容跟着滚轮走 = 手指反向移动 (-dx, -dy)。不阻塞。 */
     fun wheel(x: Float, y: Float, dx: Float, dy: Float)
     fun back()

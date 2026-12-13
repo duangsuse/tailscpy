@@ -58,4 +58,8 @@ pub trait Platform: Send + Sync {
     fn close(&self);
     /// 注入一个输入事件（只发往虚拟屏）。不得阻塞。
     fn inject(&self, ev: &hj_proto::Input);
+    /// 读 B 的剪贴板文字（可阻塞几秒；调用方不在传输的读线程上）。没有文字返回空串。
+    fn clip_get(&self) -> Result<String, String> {
+        Err("这个平台层不支持读剪贴板".into())
+    }
 }

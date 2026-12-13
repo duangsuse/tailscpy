@@ -29,8 +29,8 @@
 |---|---|---|---|
 | `Req` | `Tune { scope: Scope, key: String, val: f64 }` | 改参数；`Scope = Global \| App` | [v2] `Up::Tune`，去掉 `Page`（D1 后没有页面作用域） |
 | `Req` | `GetParams` | 取参数表 | mm1 的 `GET /tune` |
-| `Req` | `ClipSet { text: String }`、`ClipGet` | Ctrl+V / Ctrl+C | v2 `ClipSet/ClipGet`（mm1 v2 版本删过） |
-| `Res` | `Params(Vec<Param>)`、`Clip(String)` | 应答 | — |
+| `Req` | `ClipGet` | Ctrl+C / 面板「B→本机」 | v2 `ClipGet`。**`ClipSet` 没有做成 `Req`**：改为 `Input::Clip(String)`（已落地，见 PROTOCOL.md「键盘、文字、剪贴板」），与后面的 Ctrl+V 同批按序执行，不依赖 ctl / up 两条流之间的先后 |
+| `Res` | `Params(Vec<Param>)`、`Clip(String)` | 应答（`Clip` 已落地） | — |
 | `Event` | `Scroll { sid, rect: Rect, pos: f32, size: f32, at_top: bool, at_bottom: bool, can_back: bool, can_fwd: bool }` | F1：当前滚动容器矩形、滚动条位置（0..1）与长度（0..1）、到边状态。**只用于叠加层和是否转发越界输入，不参与编码判定**（规则 1）。变了才发，限频 ~10 Hz | v2 `set_edges(can_back, can_fwd)` + `mainScroll` |
 | `Gesture` | `ScrollTo { at: Pt, frac: f32 }` | 拖滚动条：`frac` 为目标位置（0..1），B 用 `ACTION_SCROLL_TO_POSITION` 或逐步 `ACTION_SCROLL_*` | v2 `scrollTo` |
 | `Event` | `Focus { sid, editable: bool }` | 输入框有焦点时，A 才把键盘事件当文本 | v2 `Down::Focus` |

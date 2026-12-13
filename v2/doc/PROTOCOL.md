@@ -103,6 +103,14 @@ A: 页面(Rust→WASM) ──WebTransport(QUIC)──► B: Rust(.so，app_proce
 - `InputFrame.seen` = A 生成事件时屏幕上显示的帧号。转场合成、旧图 TTFP 期间屏幕与 B 不一致，B 可据 `seen` 丢弃落在已变化区域上的 Down，回 `Fault(Stale)`。**策略待实测**，字段先留。
 - 虚拟屏没有 HOME；返回就是 `Key(KEYCODE_BACK)` 或 `Gesture::Back`。`Event::Foreground.at_root` 为真时 A 应结束会话而不是再发返回（根页面按返回会让 B 上的应用退出，已踩过）。
 
+### 键盘、文字、剪贴板（追加变体，`VERSION` 仍是 3：只在枚举末尾追加，旧消息的线上字节不变）
+
+- `Input::Key{code, down, meta, t}`：Android `KEYCODE_*` + `META_*_ON` 位。Ctrl+C 之类靠 `meta` 带修饰键，不另发修饰键事件。按住不放 = 重复发 `down`（B 按同一个键没抬起就又来了 `down` 记为重复）。
+- `Input::Text(String)`：在焦点处输入。ASCII 走虚拟键盘字符表逐键注入；其余（中文、emoji）写 B 的剪贴板再按 `KEYCODE_PASTE`——**会覆盖 B 的剪贴板**（scrcpy 同款取舍）。
+- `Input::Clip(String)`：只把 B 的剪贴板设成这段文字。放在 `Input` 里（不是 `Req`）是为了和后面的 `Key(Ctrl+V)` 在**同一个 `InputFrame` 里按序执行**——`ctl` 与 `up` 在 WebTransport 下是两条流，跨流没有先后保证。
+- `Req::ClipGet` → `Res::Clip(String)`：读 B 的剪贴板（空串 = 空或不是文本）。需要会话，没有会话回 `NoSession`；B 端读剪贴板超时（3 s）回 `Internal`。
+- **B 端准入**（`hj_session::keys`，不管查看器发什么）：只放行字母数字 / 符号 / 方向 / 回车 / 退格 / Tab / 翻页 / Home / End / Insert / Delete / F1–F12 / 小键盘 / 菜单 / 返回 / 剪切复制粘贴；HOME、最近任务、电源、音量、通话键、助手键、睡眠唤醒一律拦（守住“单个白名单 App”）。被拦的键、超长文字（`MAX_TEXT` 8 KiB）、超长剪贴板（`MAX_CLIP` 60 000 字节，Kotlin 命令记录载荷是 u16）回 `Event::Fault{Denied | BadRequest}`，一批只回一次。`meta` 屏蔽到 SHIFT / ALT / CTRL / CAPS / NUM 位。
+
 ## 会话
 
 - 一个会话 = 一块虚拟屏 + 一个应用，`sid` 由 B 分配，所有 `up`/`ctl` 消息带 `sid`。同时开几个会话未定。

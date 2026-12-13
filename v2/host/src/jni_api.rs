@@ -121,6 +121,15 @@ pub extern "system" fn Java_hj_Native_sessionReady<'l>(mut env: JNIEnv<'l>, _c: 
     kp.session_ready(if err.is_null() { Ok(display_id) } else { Err(jstr(&mut env, &err)) });
 }
 
+/// Kotlin 回报剪贴板文字（对应命令 `CLIP_GET` 里的 rid；剪贴板为空或不是文本传 null）。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_hj_Native_clipReply<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, rid: jint, text: JString<'l>) {
+    if let Some((_, kp)) = SERVER.get() {
+        let t = if text.is_null() { String::new() } else { jstr(&mut env, &text) };
+        kp.clip_reply(rid as u32, t);
+    }
+}
+
 /// Kotlin 查到的 Activity 栈：深度（≥1）与栈顶 `包/类`。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_hj_Native_stack<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, depth: jint, top: JString<'l>) {

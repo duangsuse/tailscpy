@@ -33,6 +33,10 @@
   #st { white-space: pre-wrap; margin-top: 8px; color: #8d8; word-break: break-all; }
   #hud { position: fixed; left: 6px; bottom: 6px; z-index: 2; color: #0f0; font: 11px monospace; background: #0006; padding: 2px 4px; pointer-events: none; }
   .err { color: #f88 !important; }
+  #keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
+  #keys button { width: auto; margin: 0; padding: 4px 2px; font-size: 12px; }
+  #keys .wide { grid-column: span 2; }
+  #ime { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; margin: 0; resize: none; font-size: 16px; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -47,6 +51,13 @@
   <label>虚拟屏 宽×高 / dpi</label><input id="dim">
   <button id="go">连接并打开</button>
   <button id="back">返回键</button>
+  <div id="keys">
+    <button data-k="66">回车</button><button data-k="67">退格</button><button data-k="61">Tab</button><button data-k="112">Del</button>
+    <button data-k="21">←</button><button data-k="19">↑</button><button data-k="20">↓</button><button data-k="22">→</button>
+    <button data-k="92">上页</button><button data-k="93">下页</button><button data-k="122">Home</button><button data-k="123">End</button>
+    <button data-k="29" data-m="12288">全选</button><button data-k="82">菜单</button><button id="kbd" class="wide">⌨ 输入文字</button>
+    <button id="clipPush" class="wide">剪贴板 本机→B</button><button id="clipPull" class="wide">剪贴板 B→本机</button>
+  </div>
   <div id="st"></div>
 </div>
 <div id="dock" class="min">
@@ -54,10 +65,11 @@
   <div id="dockbody">
     <div id="layers">（打开会话后显示）</div>
     <div id="guibox"></div>
-    <div class="help">键盘 r 每帧操作线框 · l 展开/收起本列表 · Esc 返回 · g 收起面板</div>
+    <div class="help">Alt+R 每帧操作线框 · Alt+L / Alt+G 展开/收起本列表 · Esc 返回 · 其余按键直通 B（Ctrl+C / Ctrl+V 同步剪贴板）</div>
     <div id="dstat"></div>
   </div>
 </div>
+<textarea id="ime" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="键盘输入（发往 B）"></textarea>
 <div id="hud"></div>
 <script src="lil-gui.umd.min.js"></script>
 <script src="hj.js"></script>

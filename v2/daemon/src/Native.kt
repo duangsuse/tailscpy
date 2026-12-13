@@ -12,5 +12,7 @@ object Native {
     @JvmStatic external fun mark(kind: Int)
     /** 会话任务的 Activity 栈深度（≥1）与栈顶 `包/类`（Stack.kt 查到的）。 */
     @JvmStatic external fun stack(depth: Int, top: String)
+    /** 回报 `CLIP_GET`（命令 8）的结果：rid 原样带回，剪贴板为空或不是文本传 null。 */
+    @JvmStatic external fun clipReply(rid: Int, text: String?)
     @JvmStatic external fun stop()
 }

@@ -6,7 +6,23 @@
 //
 // 键盘：r = 每帧操作线框（开/关）   l = 展开/收起左上角只读层列表   Esc = 返回   g = 收起面板
 
-const FLAGS = { FRAME: 1, WELCOME: 2, OPENED: 4, APPS: 8, ERROR: 16, CLOSED: 32, LAYERS: 64, STACK: 128 };
+const FLAGS = { FRAME: 1, WELCOME: 2, OPENED: 4, APPS: 8, ERROR: 16, CLOSED: 32, LAYERS: 64, STACK: 128, CLIP: 256 };
+
+// 键盘 → B：KeyboardEvent.code → Android KEYCODE_*（B 只放行白名单键码，见 session/src/keys.rs）。
+// 可打印字符不走这张表：它们经隐藏输入框的 input / compositionend 变成 Text 发过去（中文输入法也一样）。
+// F5 / F11 / F12 留给浏览器（刷新 / 全屏 / 开发者工具）；Esc 是「返回」，不在这里。
+const KEYS = {
+  Enter: 66, NumpadEnter: 160, Backspace: 67, Tab: 61, Delete: 112, Insert: 124,
+  ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22,
+  Home: 122, End: 123, PageUp: 92, PageDown: 93,
+  F1: 131, F2: 132, F3: 133, F4: 134, F6: 136, F7: 137, F8: 138, F9: 139, F10: 140,
+};
+// Android META_*_ON
+const META = { shift: 0x1 | 0x40, alt: 0x2 | 0x10, ctrl: 0x1000 | 0x2000 };
+const KEYCODE_A = 29, KEYCODE_C = 31, KEYCODE_V = 50;
+// Ctrl+这些字母直接转给 B（其余 Ctrl 组合——Ctrl+R 刷新、Ctrl+L 地址栏、Ctrl+W 关页等——归浏览器）；V 走 paste 事件
+const CTRL_FWD = 'acxzy';
+const MAX_TEXT_BYTES = 8000, MAX_CLIP_BYTES = 60000;   // 与 session/src/keys.rs 的 MAX_TEXT / MAX_CLIP 对应
 
 // 合成层的中文名（服务端给的是英文名；这里只是显示用的映射，缺了就用服务端的）
 const LAYER_NAMES = ['历史引用', '滚动搬移', '纯色填充', '文字字面量', '图片字面量', '精灵缓存'];
@@ -240,6 +256,7 @@ class App {
       this.stack = { depth: this.x.hj_stack_depth(), top: this.str(this.x.hj_stack_top_ptr(), this.x.hj_stack_top_len()) };
       this.showHud();
     }
+    if (fl & FLAGS.CLIP) this.onClip(this.str(this.x.hj_clip_ptr(), this.x.hj_clip_len()));
     if (fl & FLAGS.WELCOME) this.x.hj_list_apps();
     if (fl & FLAGS.APPS) {
       const list = this.str(this.x.hj_apps_ptr(), this.x.hj_apps_len()).split('\n').filter(Boolean);
@@ -258,6 +275,7 @@ class App {
     }
     if (fl & FLAGS.OPENED) {
       this.opened = true;
+      if (matchMedia('(pointer:fine)').matches) this.focusIme();
       this.stack = { depth: 0, top: '' };
       $('panel').classList.remove('on');
       history.pushState({ hj: 1 }, '');
@@ -267,7 +285,11 @@ class App {
     }
     // 会话被结束（多半是另一个客户端接管）→ 不再自动重连
     if (fl & FLAGS.CLOSED) this.want = this.x.hj_want() !== 0;
-    if (fl & (FLAGS.ERROR | FLAGS.CLOSED)) this.status(this.str(this.x.hj_status_ptr(), this.x.hj_status_len()), true);
+    if (fl & (FLAGS.ERROR | FLAGS.CLOSED)) {
+      const msg = this.str(this.x.hj_status_ptr(), this.x.hj_status_len());
+      this.status(msg, true);
+      if (this.opened && (fl & FLAGS.ERROR)) this.toast(msg, 3500);   // B 拒绝了按键 / 文字过长之类：别只写在看不见的状态行里
+    }
     else if (fl & (FLAGS.WELCOME | FLAGS.OPENED)) this.status(this.str(this.x.hj_status_ptr(), this.x.hj_status_len()));
     this.drain();
   }
@@ -504,7 +526,7 @@ class App {
     }, { passive: false });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { this.back(); e.preventDefault(); }
+      if (e.key === 'Escape' && !e.isComposing) { this.back(); e.preventDefault(); }
     });
     addEventListener('popstate', () => {           // 浏览器返回 = 应用返回
       if (!this.opened) return;
@@ -571,15 +593,178 @@ class App {
     $('hud').textContent = `${kb}Kb/s ${fps}fps, ms:${this.hud.dec.toFixed(0)} S:${this.stack.depth || '?'} O:${this.x.hj_origin()} ${this.transport || ''}`;
   }
 
+  // 面板热键：键盘现在直通 B，所以面板的 r / l / g 改成 Alt+R / Alt+L / Alt+G
   bindKeys() {
     addEventListener('keydown', (e) => {
-      if (!this.opened || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target.matches && e.target.matches('input,select,textarea')) return;
-      if (e.key === 'r') this.toggleWire();
-      else if (e.key === 'l') this.toggleDock();
-      else if (e.key === 'g') this.toggleDock();
+      if (!this.opened || !e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.target.matches && e.target.matches('input,select,textarea') && e.target.id !== 'ime') return;
+      if (e.code === 'KeyR') this.toggleWire();
+      else if (e.code === 'KeyL' || e.code === 'KeyG') this.toggleDock();
       else return;
       e.preventDefault();
+    });
+  }
+
+  // ───────── 键盘 / 文字 / 剪贴板 → B ─────────
+  flushInput() { this.x.hj_input_flush(); this.drain(); }
+
+  /** 发一次按键（按下 + 抬起）。meta = Android META_*_ON。 */
+  sendKey(code, meta = 0) {
+    if (!this.opened) return;
+    const t = Math.round(performance.now()) >>> 0;
+    this.x.hj_key(code, 1, meta, t);
+    this.x.hj_key(code, 0, meta, t);
+    this.flushInput();
+  }
+
+  /** 在 B 的焦点处输入文字（超过 B 的单次上限就按字符切开）。 */
+  sendText(text) {
+    if (!this.opened || !text) return;
+    for (const part of this.chunkUtf8(text, MAX_TEXT_BYTES)) this.withStr(part, (p, n) => this.x.hj_text(p, n));
+    this.flushInput();
+  }
+
+  chunkUtf8(text, max) {
+    const out = [];
+    let cur = '', n = 0;
+    for (const ch of text) {
+      const b = this.enc.encode(ch).length;
+      if (n + b > max) { out.push(cur); cur = ''; n = 0; }
+      cur += ch; n += b;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  /** 把 B 的剪贴板设成 text；然后可选地接着发一个按键（粘贴），两者在同一批输入里按序执行。 */
+  pushClip(text, thenKey) {
+    if (!this.opened) return false;
+    if (this.enc.encode(text).length > MAX_CLIP_BYTES) { this.toast(`剪贴板文字太长（上限 ${MAX_CLIP_BYTES} 字节）`, 3500); return false; }
+    this.withStr(text, (p, n) => this.x.hj_clip_set(p, n));
+    if (thenKey) {
+      const t = Math.round(performance.now()) >>> 0;
+      this.x.hj_key(thenKey.code, 1, thenKey.meta, t);
+      this.x.hj_key(thenKey.code, 0, thenKey.meta, t);
+    }
+    this.flushInput();
+    return true;
+  }
+
+  /** 向 B 要剪贴板文字；应答到了走 FLAGS.CLIP → onClip。delay：等 B 的应用把「复制」做完。 */
+  pullClip(delay = 0) {
+    if (!this.opened) return;
+    const ask = () => { this.x.hj_clip_get(); this.drain(); };
+    if (delay) setTimeout(ask, delay); else ask();
+  }
+
+  async onClip(text) {
+    if (!text) { this.toast('B 的剪贴板是空的（或不是文字）'); return; }
+    const ok = await this.writeLocalClip(text);
+    const head = text.length > 24 ? text.slice(0, 24) + '…' : text;
+    this.toast(ok ? `B → 本机剪贴板（${[...text].length} 字）：${head}` : `B 的剪贴板：${head}（浏览器不让写本机剪贴板，请手动复制）`, 4000);
+  }
+
+  async writeLocalClip(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* 非安全上下文 / 没有焦点：退到 execCommand */ }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-1000px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* ignore */ }
+    ta.remove();
+    this.focusIme();
+    return ok;
+  }
+
+  /** 本机剪贴板 → B（面板按钮：读剪贴板要用户手势 + 权限；Ctrl+V 走 paste 事件不需要）。 */
+  async pushLocalClip() {
+    let t = '';
+    try { t = await navigator.clipboard.readText(); } catch { this.toast('读不了本机剪贴板：请直接在页面里按 Ctrl+V', 3500); return; }
+    if (!t) { this.toast('本机剪贴板里没有文字'); return; }
+    if (this.pushClip(t)) this.toast(`本机 → B 剪贴板（${[...t].length} 字）`);
+  }
+
+  focusIme() { const el = $('ime'); if (el && this.opened && document.activeElement !== el) el.focus({ preventScroll: true }); }
+
+  metaOf(e) { return (e.shiftKey ? META.shift : 0) | (e.altKey ? META.alt : 0) | (e.ctrlKey ? META.ctrl : 0); }
+
+  bindKeyboard() {
+    const ime = $('ime');
+    const inPanel = (e) => e.target && e.target.matches && e.target.matches('input,select,textarea') && e.target !== ime;
+    const down = new Map();   // KeyboardEvent.code → Android 键码：已按下、还没抬起的键
+    const releaseAll = () => {
+      if (!down.size) return;
+      for (const [, k] of down) this.x.hj_key(k.code, 0, k.meta, Math.round(performance.now()) >>> 0);
+      down.clear();
+      this.flushInput();
+    };
+
+    addEventListener('keydown', (e) => {
+      if (!this.opened || e.isComposing || e.keyCode === 229 || inPanel(e)) return;
+      if (e.altKey && !e.ctrlKey) return;   // Alt 组合：面板热键 / 浏览器自己的（Alt+←）
+      if (e.ctrlKey && !e.metaKey) {
+        const k = e.key.length === 1 ? e.key.toLowerCase() : '';
+        if (k === 'v') return;   // 不拦：让浏览器触发 paste 事件（那里能拿到本机剪贴板）
+        if (k && CTRL_FWD.includes(k)) {
+          e.preventDefault();
+          this.sendKey(KEYCODE_A + k.charCodeAt(0) - 97, META.ctrl);
+          if (k === 'c' || k === 'x') this.pullClip(250);   // 等 B 的应用完成复制，再把 B 的剪贴板同步回本机
+        }
+        return;
+      }
+      if (e.metaKey) return;
+      const code = KEYS[e.code];
+      if (code === undefined) return;   // 可打印字符：交给输入框，走 input 事件
+      e.preventDefault();
+      const meta = this.metaOf(e);
+      down.set(e.code, { code, meta });
+      this.x.hj_key(code, 1, meta, Math.round(e.timeStamp) >>> 0);   // 按住不放：浏览器的重复 keydown 照发，B 当作重复键
+      this.flushInput();
+    });
+    addEventListener('keyup', (e) => {
+      const k = down.get(e.code);
+      if (!k) return;
+      down.delete(e.code);
+      this.x.hj_key(k.code, 0, k.meta, Math.round(e.timeStamp) >>> 0);
+      this.flushInput();
+    });
+    addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
+    // Ctrl+V：先把本机剪贴板写到 B 的剪贴板，再发 Ctrl+V（同一批输入，按序执行）
+    addEventListener('paste', (e) => {
+      if (!this.opened || inPanel(e)) return;
+      e.preventDefault();
+      const t = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+      if (!t) { this.toast('本机剪贴板里没有文字'); return; }
+      this.pushClip(t, { code: KEYCODE_V, meta: META.ctrl });
+    });
+
+    // 可打印字符与输入法：隐藏输入框收到的文字原样发给 B。组合（拼音候选）期间不发，提交时发
+    const flushIme = () => { const t = ime.value; ime.value = ''; if (t) this.sendText(t); };
+    ime.addEventListener('input', (e) => { if (!e.isComposing) flushIme(); });
+    ime.addEventListener('compositionend', flushIme);
+    // 手机软键盘：输入框是空的时候按退格，只有 beforeinput（没有可用的 keydown）
+    ime.addEventListener('beforeinput', (e) => {
+      if (e.inputType === 'deleteContentBackward' && !ime.value && !e.isComposing) { e.preventDefault(); this.sendKey(KEYS.Backspace); }
+    });
+    // 鼠标点画面后让输入框拿焦点（触屏不自动拿，免得每次点按都弹软键盘；触屏用面板里的 ⌨ 按钮）
+    const cv = $('cv');
+    cv.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') this.focusIme(); });
+    ime.addEventListener('blur', () => { setTimeout(() => { if (this.opened && matchMedia('(pointer:fine)').matches && !document.activeElement?.matches?.('input,select,textarea,button')) this.focusIme(); }, 0); });
+
+    // 面板里的按键按钮：不抢输入框的焦点
+    const keys = $('keys');
+    keys.addEventListener('mousedown', (e) => e.preventDefault());
+    keys.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.k) this.sendKey(+b.dataset.k, +(b.dataset.m || 0));
+      else if (b.id === 'kbd') { ime.focus(); this.toast('键盘已接到 B：直接打字（中文输入法可用）'); }
+      else if (b.id === 'clipPush') this.pushLocalClip();
+      else if (b.id === 'clipPull') this.pullClip();
     });
   }
 
@@ -674,6 +859,7 @@ class App {
     $('dim').value = this.dims().join(' × ').replace(/ × (\d+)$/, ' / $1');
     this.bindInput();
     this.bindKeys();
+    this.bindKeyboard();
     const dock = $('dock');
     const saved = localStorage.getItem('hjDockMin');
     const min = saved === undefined ? innerWidth < 700 : saved === '1';

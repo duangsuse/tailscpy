@@ -93,10 +93,32 @@ impl Platform for MockPlatform {
         }
     }
 
-    fn inject(&self, _ev: &Input) {
+    fn inject(&self, ev: &Input) {
         LAST_INPUT.store(now_ms(), Release);
+        // 键盘 / 文字 / 剪贴板打到日志（viewer/test.sh 的 keys 场景据此核对 A→B 整条链路）；剪贴板在这里存一份，clip_get 读它
+        match ev {
+            Input::Key(k) => {
+                println!("[inject] key code={} down={} meta={:#x}", k.code, k.down, k.meta);
+                // 模拟「B 里的应用响应 Ctrl+C」：把选中的文字放进剪贴板
+                if k.down && k.code == 31 && k.meta & 0x1000 != 0 {
+                    *CLIP.lock().unwrap() = "mock-selected-text 选中的文字".into();
+                }
+            }
+            Input::Text(t) => println!("[inject] text {t:?}"),
+            Input::Clip(t) => {
+                println!("[inject] clip {t:?}");
+                *CLIP.lock().unwrap() = t.clone();
+            }
+            _ => {}
+        }
+    }
+
+    fn clip_get(&self) -> Result<String, String> {
+        Ok(CLIP.lock().unwrap().clone())
     }
 }
+
+static CLIP: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 static LAST_INPUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

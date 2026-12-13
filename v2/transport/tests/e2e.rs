@@ -18,6 +18,8 @@ const TOKEN: Token = [7; 32];
 #[derive(Default)]
 struct Mock {
     seen: Mutex<Vec<Seen>>,
+    /// 假的 B 剪贴板：`Input::Clip` 写它，`clip_get` 读它。
+    clip: Mutex<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -36,7 +38,13 @@ impl Platform for Mock {
         self.seen.lock().unwrap().push(Seen::Close);
     }
     fn inject(&self, ev: &Input) {
+        if let Input::Clip(t) = ev {
+            *self.clip.lock().unwrap() = t.clone();
+        }
         self.seen.lock().unwrap().push(Seen::Input(format!("{ev:?}")));
+    }
+    fn clip_get(&self) -> Result<String, String> {
+        Ok(self.clip.lock().unwrap().clone())
     }
 }
 
@@ -596,4 +604,54 @@ fn dev_mode_needs_no_token() {
     c.ctl(&h);
     assert!(matches!(c.recv_ctl(), ServerMsg::Welcome(_)), "开发模式不该验令牌");
     assert!(http_post(port, "/tune?k=pool_mb&v=8").contains("\"params\""), "开发模式 /tune 不要令牌");
+}
+
+/// 键盘 / 文字 / 剪贴板（A→B）：按序到达平台层；不在放行列表的键码和超长文字被拦下并回 `Event::Fault`；`ClipGet` 经平台层读回。
+#[test]
+fn keys_text_and_clipboard_over_ws() {
+    let port = 18781;
+    let (_srv, mock) = start(port);
+    let mut c = Client::connect(port);
+    c.ctl(&hello());
+    assert!(matches!(c.recv_ctl(), ServerMsg::Welcome(_)));
+
+    // 没有会话：读剪贴板被拒
+    c.ctl(&ClientMsg::Req { rid: 3, req: Req::ClipGet });
+    assert_eq!(recv_res(&mut c, 3).unwrap_err().code, ErrCode::NoSession);
+
+    c.ctl(&ClientMsg::Req { rid: 1, req: Req::OpenSession(OpenSession { pkg: "com.android.settings".into(), user: 0, display: Display { w: W as u16, h: H as u16, dpi: 320 }, fps_cap: 0, resume: None }) });
+    let ServerMsg::Res { res: Ok(Res::Opened(o)), .. } = c.recv_ctl() else { panic!("没有 Opened") };
+    let key = |code, down, meta| Input::Key(Key { code, down, meta, t: 1 });
+    let fault = |c: &mut Client| loop {
+        if let ServerMsg::Ev(Event::Fault { code, msg, .. }) = c.recv_ctl() {
+            return (code, msg);
+        }
+    };
+    let input_log = |m: &Mock| -> Vec<String> { m.seen.lock().unwrap().iter().filter_map(|s| if let Seen::Input(i) = s { Some(i.clone()) } else { None }).collect() };
+
+    // 同一批：写剪贴板 → Ctrl+V → 文字 → HOME（要被拦）。HOME 之前的必须按序到达，meta 里的未知位被屏蔽
+    c.up(&Up::Input(InputFrame {
+        sid: o.sid,
+        seen: 0,
+        ev: vec![Input::Clip("复制的\n文字".into()), key(50, true, 0x3000 | 0x8000), key(50, false, 0x3000), Input::Text("你好 abc".into()), key(3, true, 0)],
+    }));
+    let (code, msg) = fault(&mut c);
+    assert_eq!(code, ErrCode::Denied, "{msg}");
+    let log = input_log(&mock);
+    assert_eq!(log.len(), 4, "HOME 不该到达平台层：{log:?}");
+    assert!(log[0].contains("Clip(\"复制的\\n文字\")"), "{log:?}");
+    assert!(log[1].contains("code: 50, down: true, meta: 12288"), "未知 meta 位应被屏蔽：{log:?}");
+    assert!(log[2].contains("down: false"), "{log:?}");
+    assert!(log[3].contains("Text(\"你好 abc\")"), "{log:?}");
+
+    // 过长的文字 / 剪贴板被拒，平台层没有新输入
+    c.up(&Up::Input(InputFrame { sid: o.sid, seen: 0, ev: vec![Input::Text("a".repeat(hj_session::keys::MAX_TEXT + 1))] }));
+    assert_eq!(fault(&mut c).0, ErrCode::BadRequest);
+    c.up(&Up::Input(InputFrame { sid: o.sid, seen: 0, ev: vec![Input::Clip("a".repeat(hj_session::keys::MAX_CLIP + 1))] }));
+    assert_eq!(fault(&mut c).0, ErrCode::BadRequest);
+    assert_eq!(input_log(&mock).len(), 4);
+
+    // 读剪贴板：B 的剪贴板就是刚才 Clip 设的
+    c.ctl(&ClientMsg::Req { rid: 5, req: Req::ClipGet });
+    assert_eq!(recv_res(&mut c, 5).unwrap(), Res::Clip("复制的\n文字".into()));
 }

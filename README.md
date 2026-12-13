@@ -8,6 +8,9 @@
 > ./dev.sh status | logs | stop [--force] | --build
 > # 查看页 http://localhost:8765/（开发模式，不要令牌）；HJ_AUTH=1 ./dev.sh = 令牌模式 ?t=<令牌>
 > # 白名单：v2/whitelist.txt（改完 ./dev.sh stop 再 ./dev.sh）
+# 查看页键盘直通 B：可打印字符 / 中文输入法 / 回车 退格 方向 翻页…；Ctrl+V = 本机剪贴板 → B 并粘贴，Ctrl+C = B 的复制 → 本机剪贴板（面板里也有按钮）。面板热键是 Alt+R / Alt+L / Alt+G；B 端只放行打字用的键码，HOME / 最近任务 / 电源 / 音量一律拦（v2/doc/PROTOCOL.md「键盘、文字、剪贴板」）
+# 编译缓存在 ~/.cache/mm2/target（dev.sh 设的 CARGO_TARGET_DIR）。dev/test 构建已设 debug=line-tables-only（v2/Cargo.toml）；别跑 `cargo test --release`（会在 release 里多存一整套 panic=unwind 的依赖）；cargo 不回收旧变体，膨胀了就 `rm -rf ~/.cache/mm2/target/debug`（重编约 15 s）
+# /tmp 是共用 tmpfs、满了 test.sh 写不进日志：MM2_RUN=$HOME/.cache/mm2/run v2/viewer/test.sh
 > cargo test --workspace    # 在 v2/ 下：codec / proto / session / transport（含 WebTransport 回环）
 > v2/viewer/test.sh         # 免真机回归：真 session+transport + 假平台 + 无头 Chrome
 > cargo run --release -p hj-bench -- --twice ~/corpus/trace    # S0 重放评测，见 v2/bench/README.md

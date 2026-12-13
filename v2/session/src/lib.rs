@@ -8,6 +8,7 @@ pub mod admin;
 pub mod capture;
 mod host;
 pub mod iface;
+pub mod keys;
 pub mod marks;
 pub mod presets;
 pub mod rec;

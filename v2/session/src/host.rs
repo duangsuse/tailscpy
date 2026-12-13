@@ -302,6 +302,25 @@ impl Host {
                 s.poke(self);
                 true
             }
+            ClientMsg::Req { rid, req: Req::ClipGet } => {
+                if conn.sess.lock().unwrap().is_none() {
+                    conn.send_ctl(&ServerMsg::Res { rid, res: fail(ErrCode::NoSession, "没有会话") });
+                    return true;
+                }
+                // 要等 Kotlin 读完剪贴板（几十毫秒，最长几秒）：别占着传输的读线程，应答由这个线程发
+                let (host, conn) = (self.clone(), conn.clone());
+                let spawned = std::thread::Builder::new().name("hj-clip".into()).spawn({
+                    let conn = conn.clone();
+                    move || {
+                        let res = host.platform.clip_get().map(Res::Clip).map_err(|msg| Failure { code: ErrCode::Internal, msg });
+                        conn.send_ctl(&ServerMsg::Res { rid, res });
+                    }
+                });
+                if let Err(e) = spawned {
+                    conn.send_ctl(&ServerMsg::Res { rid, res: fail(ErrCode::Internal, e.to_string()) });
+                }
+                true
+            }
             ClientMsg::Req { rid, req } => {
                 let res = self.request(conn, req);
                 conn.send_ctl(&ServerMsg::Res { rid, res });
@@ -380,9 +399,20 @@ impl Host {
                 }
                 s.depth_in.store(s.depth.load(Acquire), Release);
                 let mut st = self.stats.lock().unwrap();
+                let mut refused = None;
                 for ev in &f.ev {
-                    st.inputs += 1;
-                    self.platform.inject(ev);
+                    match crate::keys::vet(ev) {
+                        Ok(ev) => {
+                            st.inputs += 1;
+                            self.platform.inject(&ev);
+                        }
+                        Err(r) => refused = Some(r),
+                    }
+                }
+                drop(st);
+                // 被拦的按键 / 过长的文字：一批只回报一次（按住不放的键不会刷屏）
+                if let Some((code, msg)) = refused {
+                    conn.send_ctl(&ServerMsg::Ev(Event::Fault { sid: s.sid, code, msg }));
                 }
             }
             Up::Shown(sh) => {
