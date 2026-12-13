@@ -8,4 +8,6 @@ description = "活镜评测（goal-v2 S0）：带时间戳的连续帧语料重�
 hj-proto = { path = "../../proto" }
 hjvc = { path = "../../hjvc" }
 flate2 = "1"
+zstd = "0.13"
 serde_json = "1"
+lz4_flex = "0.14.2"

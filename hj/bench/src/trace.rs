@@ -18,6 +18,7 @@ pub struct Trace {
 fn u32le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
 
 impl Trace {
+    pub fn recs_len(&self) -> usize { self.recs.len() }
     pub fn load(dir: &Path) -> Result<Trace, String> {
         let e = |what: &str, x: &dyn std::fmt::Display| format!("{}: {what}: {x}", dir.display());
         let manifest: Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).map_err(|x| e("读 manifest.json", &x))?).map_err(|x| e("解析 manifest.json", &x))?;

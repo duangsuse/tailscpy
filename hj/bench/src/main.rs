@@ -5,7 +5,9 @@
 //! 输出：`report.md` / `report.json`（**无墙钟**，同输入两次逐字节相同）+ `timing.json`（编码墙钟耗时，不参与确定性）。
 //! 退出码：有任何 0px 失败 → 1；`--twice` 且两次流哈希不同 → 2。
 
+mod cands;
 mod ledger;
+mod rectcodec;
 mod trace;
 
 use std::collections::BTreeMap;
@@ -35,6 +37,9 @@ struct Res {
     fails: usize,
     hash: u64,
     enc_ms: Vec<f64>,
+    /// 原生解码器 `dec.dec` 累计微秒（只在 verify 打开时有；主帧，不含修复帧）
+    dec_us: u128,
+    enc_us: u128,
     us: [u64; 5],
     us_m: [u64; 2],
     est: [u64; 3],
@@ -116,7 +121,8 @@ fn repair(enc: &mut Encoder, dec: &mut Decoder, verify: bool, r: &mut Res, fid: 
 fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>, verify: bool) -> Res {
     let mut r = Res { name: tr.name.clone(), w: tr.w, h: tr.h, hash: 0xcbf29ce484222325, ..Default::default() };
     // 模拟支持全部字面量的查看端；不读取包名、不依赖会话层。
-    let cfg = hjvc::Config { jpeg_ok: true, delta_lit: true, refine_q: 0, ..Default::default() };
+    let mut cfg = hjvc::Config { jpeg_ok: true, delta_lit: true, refine_q: 0, ..Default::default() };
+    if let Some(l) = std::env::var("HJ_ZSTD").ok().and_then(|v| v.parse().ok()) { cfg.zstd_level = l; } // 实验：zstd 级别（默认 3）
     let mut enc = Encoder::new(tr.w, tr.h, cfg);
     // HJ_PARAMS="key=val,key=val"：消融实验。
     if let Ok(ps) = std::env::var("HJ_PARAMS") {
@@ -214,10 +220,14 @@ fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>, verify:
                 }
             }
             r.enc_ms.push(dt.as_secs_f64() * 1e3);
+            r.enc_us += dt.as_micros();
             r.us[0] += e.stat.us_diff as u64; r.us[1] += e.stat.us_motion as u64; r.us[2] += e.stat.us_find as u64; r.us[3] += e.stat.us_resid as u64; r.us[4] += dt.as_micros() as u64; for i in 0..3 { r.est[i] += e.stat.est[i]; } r.lossy_bytes += e.stat.bytes[hjvc::layer::LOSSY as usize] as u64; r.lossy_px += e.stat.lossy_px; r.us_m[0] += e.stat.us_mirror as u64; r.us_m[1] += e.stat.us_guard as u64; r.guard_px += e.stat.guard_px;
             let packet = hjvc::Packet { reset: flags & msg::RESET != 0, ..(&e).into() };
             if verify {
-                if let Err(er) = dec.dec(packet) { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("DECODE ERR #{} {er}", i - 1); } }
+                let t_dec = std::time::Instant::now();
+                let dres = dec.dec(packet).map(|_| ());
+                r.dec_us += t_dec.elapsed().as_micros();
+                if let Err(er) = dres { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("DECODE ERR #{} {er}", i - 1); } }
                 else if dec.hash() != e.hash { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("HASH MISMATCH #{}", i - 1); } }
             }
         }
@@ -292,15 +302,31 @@ fn main() {
     let mut a: Vec<String> = std::env::args().skip(1).collect();
     let mut flag = |k: &str| a.iter().position(|s| s == k).map(|i| { a.remove(i); }).is_some();
     let twice = flag("--twice");
+    let emit = flag("--emit"); // 把单条 trace 的每个变化帧按原始像素写到 stdout（外部编码器的输入；格式见 --raw-fmt）
+    let verify_raw = flag("--verify-raw"); // 从 stdin 读外部解码器吐出的原始帧，逐帧与 trace 比对，stdout 打印 JSON
     let flag_nv = flag("--no-verify"); // 只编码 + 流哈希：不跑解码器与 0px 比对（纯耗时 / 哈希轮次，约快 1/3；失败数不可信）
     let mut opt = |k: &str| a.iter().position(|s| s == k).map(|i| { let v = a.remove(i + 1); a.remove(i); v });
     let clock = match opt("--clock").as_deref() { None | Some("trace") => None, Some(v) => Some(v.parse::<u64>().expect("--clock trace|<ms>")) };
     let out = opt("--out");
     let ledger_dir = opt("--ledger");
     let jobs_arg = opt("--jobs");
+    let rect = opt("--rect");
+    let stride: usize = opt("--stride").map_or(1, |v| v.parse().expect("--stride N")).max(1);
+    let raw_fmt = opt("--raw-fmt").unwrap_or_else(|| "rgba".into()); // rgba | rgb24（gbrp 由 ffmpeg 自己转）
     let ledger_fast = std::env::var_os("HJ_LEDGER_FAST").is_some(); // 只记字节与耗时，跳过重复内容 / 位移核验（它们的哈希集合会冲掉缓存、抬高编码耗时）
     let mut dirs = Vec::new();
     for p in &a { collect(std::path::Path::new(p), &mut dirs); }
+    if let Some(c) = rect {
+        let comp = rectcodec::Comp::parse(&c).unwrap_or_else(|| panic!("--rect none|zstd<N>|lz4|deflate<N>，不是 {c}"));
+        let tr = Trace::load(dirs.first().expect("--rect 要一条 trace 目录")).expect("trace 加载失败");
+        println!("{}", rectcodec::run(&tr, comp));
+        return;
+    }
+    if emit || verify_raw {
+        let d = dirs.first().expect("--emit/--verify-raw 要一条 trace 目录");
+        raw_io(d, emit, &raw_fmt, stride);
+        return;
+    }
     if dirs.is_empty() { eprintln!("用法: hj-bench [--clock trace|<ms>] [--twice] [--out 目录] <trace 目录…>"); std::process::exit(64); }
     let mut results = Vec::new();
     let mut nondet = 0;
@@ -346,7 +372,7 @@ fn main() {
         let mut t = r.enc_ms.clone();
         t.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let q = |f: f64| t.get(((t.len().max(1) - 1) as f64 * f) as usize).copied().unwrap_or(0.0);
-        let _ = writeln!(timing, "  {:?}: {{\"enc_ms_p50\":{:.2},\"enc_ms_p90\":{:.2},\"enc_ms_max\":{:.2}}},", r.name, q(0.5), q(0.9), q(1.0));
+        let _ = writeln!(timing, "  {:?}: {{\"enc_ms_p50\":{:.2},\"enc_ms_p90\":{:.2},\"enc_ms_max\":{:.2},\"enc_us\":{},\"dec_us\":{},\"frames\":{}}},", r.name, q(0.5), q(0.9), q(1.0), r.enc_us, r.dec_us, r.frames);
         if r.est[0] > 0 { eprintln!("  JPEG 估算: 总 {} KB，其中大图片类字面量 {} KB → q60 {} KB / q85 {} KB", r.bytes / 1024, r.est[0] / 1024, r.est[1] / 1024, r.est[2] / 1024); }
         if std::env::var_os("HJ_USEC").is_some() { let n = r.changed.max(1) as u64; eprintln!("  µs/帧 平均: 比较+哈希 {} 位移段(含find) {} 其中find {} 残差 {} 总 {}（镜像 {} 守卫 {}）", r.us[0] / n, r.us[1] / n, r.us[2] / n, r.us[3] / n, r.us[4] / n, r.us_m[0] / n, r.us_m[1] / n); }
         eprintln!("{:48} {:4} 帧 {:8.1} KB  失败 {}", r.name, r.frames, r.bytes as f64 / 1e3, r.fails);
@@ -396,8 +422,56 @@ fn main() {
     if let Some(d) = &ledger_dir {
         ledger::write_bytes(d, &ledgers, &std::env::var("HJ_PARAMS").unwrap_or_default());
         ledger::write_timing(d, &ledgers);
+        ledger::write_cands(d, &ledgers, results.iter().map(|(r, _)| r.bytes).sum());
     }
     print!("{md}");
     if tot.fails > 0 { std::process::exit(1); }
     if nondet > 0 { std::process::exit(2); }
+}
+
+/// 外部编码器对照用的原始帧出入口：`--emit` 写出每个变化帧（rgba 或 rgb24），`--verify-raw` 读回比对。
+/// 帧序 = 编码器入口的变化帧序（与 hj-bench 评测同一输入）；stderr 第一行是 `w h 帧数`。
+fn raw_io(dir: &std::path::Path, emit: bool, fmt: &str, stride: usize) {
+    use std::io::{Read, Write};
+    let tr = Trace::load(dir).expect("trace 加载失败");
+    let bpp = match fmt { "rgba" => 4, "rgb24" | "bgr24" | "gbrp" => 3, f => panic!("--raw-fmt rgba|rgb24|bgr24|gbrp，不是 {f}") };
+    let plane = tr.w * tr.h;
+    let mut rep = trace::Replay::new(&tr);
+    let mut px: Vec<u32> = Vec::new();
+    let mut buf = vec![0u8; tr.w * tr.h * bpp];
+    let (mut n, mut bad, mut got, mut first_bad) = (0u64, 0u64, 0u64, None);
+    let (mut out, mut inp) = (std::io::BufWriter::with_capacity(1 << 22, std::io::stdout().lock()), std::io::stdin().lock());
+    let mut frame = vec![0u8; tr.w * tr.h * bpp];
+    let (mut sq_sum, mut psnr_min) = (0.0f64, 99.0f64);
+    let mut idx = 0usize;
+    while let Some(_) = rep.advance().expect("trace 读取失败") {
+        idx += 1;
+        if (idx - 1) % stride != 0 { continue; }
+        rep.cur_px_into(&mut px);
+        for (i, p) in px.iter().enumerate() {
+            let (r, g, b) = ((p & 0xFF) as u8, (p >> 8 & 0xFF) as u8, (p >> 16 & 0xFF) as u8);
+            match fmt {
+                "rgba" => buf[i * 4..i * 4 + 4].copy_from_slice(&[r, g, b, 255]),
+                "rgb24" => buf[i * 3..i * 3 + 3].copy_from_slice(&[r, g, b]),
+                "bgr24" => buf[i * 3..i * 3 + 3].copy_from_slice(&[b, g, r]),
+                _ => { buf[i] = g; buf[plane + i] = b; buf[2 * plane + i] = r; } // gbrp：G、B、R 三个平面
+            }
+        }
+        if emit {
+            if n == 0 { eprintln!("{} {} {}", tr.w, tr.h, tr.recs_len()); }
+            if out.write_all(&buf).is_err() { break; }
+        } else if inp.read_exact(&mut frame).is_ok() {
+            got += 1;
+            if frame != buf {
+                bad += 1; first_bad.get_or_insert(n);
+                let se: u64 = frame.iter().zip(&buf).map(|(a, b)| { let d = *a as i32 - *b as i32; (d * d) as u64 }).sum();
+                let mse = se as f64 / frame.len() as f64;
+                let ps = 10.0 * (255.0f64 * 255.0 / mse).log10(); sq_sum += ps; psnr_min = psnr_min.min(ps);
+            } else { sq_sum += 99.0; }
+        }
+        n += 1;
+    }
+    if emit { let _ = out.flush(); } else {
+        println!("{{\"frames\":{n},\"decoded\":{got},\"mismatch\":{bad},\"first_bad\":{},\"psnr_mean\":{:.2},\"psnr_min\":{:.2}}}", first_bad.map_or("null".into(), |v| v.to_string()), if got > 0 { sq_sum / got as f64 } else { 0.0 }, psnr_min);
+    }
 }

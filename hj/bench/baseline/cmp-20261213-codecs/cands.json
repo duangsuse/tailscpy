@@ -1,0 +1,3316 @@
+{
+  "all": {
+    "by_codec": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        12691,
+        11540910,
+        902116
+      ],
+      [
+        1169,
+        15884716,
+        334099
+      ],
+      [
+        5015,
+        4719840,
+        117534
+      ]
+    ],
+    "comp": [
+      {
+        "bytes": 32145466,
+        "cur_applicable": 32145466,
+        "name": "zstd3 重压（对照）",
+        "rects": 18875,
+        "saved": 0,
+        "side_bytes": 0,
+        "us": 301630,
+        "wins": 0
+      },
+      {
+        "bytes": 32156016,
+        "cur_applicable": 32145466,
+        "name": "zstd1",
+        "rects": 18875,
+        "saved": 381515,
+        "side_bytes": 0,
+        "us": 253136,
+        "wins": 3578
+      },
+      {
+        "bytes": 31210352,
+        "cur_applicable": 32145466,
+        "name": "zstd5",
+        "rects": 18875,
+        "saved": 1040284,
+        "side_bytes": 0,
+        "us": 712913,
+        "wins": 15269
+      },
+      {
+        "bytes": 30784411,
+        "cur_applicable": 32145466,
+        "name": "zstd9",
+        "rects": 18875,
+        "saved": 1390768,
+        "side_bytes": 0,
+        "us": 1805800,
+        "wins": 16503
+      },
+      {
+        "bytes": 28355612,
+        "cur_applicable": 32145466,
+        "name": "zstd19",
+        "rects": 18875,
+        "saved": 3790617,
+        "side_bytes": 0,
+        "us": 25034745,
+        "wins": 17335
+      },
+      {
+        "bytes": 44118163,
+        "cur_applicable": 32145466,
+        "name": "LZ4 块",
+        "rects": 18875,
+        "saved": 14577,
+        "side_bytes": 0,
+        "us": 152109,
+        "wins": 2363
+      },
+      {
+        "bytes": 35346937,
+        "cur_applicable": 32145466,
+        "name": "deflate1",
+        "rects": 18875,
+        "saved": 215147,
+        "side_bytes": 0,
+        "us": 618220,
+        "wins": 7971
+      },
+      {
+        "bytes": 31126989,
+        "cur_applicable": 32145466,
+        "name": "deflate6",
+        "rects": 18875,
+        "saved": 1643721,
+        "side_bytes": 0,
+        "us": 1978984,
+        "wins": 16369
+      }
+    ],
+    "cur_bytes": 32145466,
+    "cur_decompress_us": 151993,
+    "ibc": [
+      525997,
+      77010,
+      33663808,
+      4928640,
+      1915278,
+      5004
+    ],
+    "oracle_saved": 1353749,
+    "px": 73449298,
+    "rects": 18875,
+    "rep": [
+      {
+        "bytes": 37630289,
+        "cur_applicable": 32145466,
+        "name": "plain RGB（zstd3 对照）",
+        "rects": 18875,
+        "saved": 0,
+        "side_bytes": 0,
+        "us": 425091,
+        "wins": 0
+      },
+      {
+        "bytes": 43042297,
+        "cur_applicable": 32145466,
+        "name": "平面化 RGB",
+        "rects": 18875,
+        "saved": 322210,
+        "side_bytes": 0,
+        "us": 486943,
+        "wins": 1078
+      },
+      {
+        "bytes": 39938746,
+        "cur_applicable": 32145466,
+        "name": "YCoCg-R 平面（ACT）",
+        "rects": 18875,
+        "saved": 654827,
+        "side_bytes": 0,
+        "us": 395592,
+        "wins": 5217
+      },
+      {
+        "bytes": 43254935,
+        "cur_applicable": 32145466,
+        "name": "水平差分 DPCM（BDPCM-h）",
+        "rects": 18875,
+        "saved": 304641,
+        "side_bytes": 0,
+        "us": 774751,
+        "wins": 1284
+      },
+      {
+        "bytes": 43060638,
+        "cur_applicable": 32145466,
+        "name": "纵向差分 DPCM（BDPCM-v）",
+        "rects": 18875,
+        "saved": 227695,
+        "side_bytes": 0,
+        "us": 762163,
+        "wins": 1058
+      },
+      {
+        "bytes": 41648556,
+        "cur_applicable": 32145466,
+        "name": "MED 预测（LOCO-I）",
+        "rects": 18875,
+        "saved": 354428,
+        "side_bytes": 0,
+        "us": 1052101,
+        "wins": 1425
+      },
+      {
+        "bytes": 8074102,
+        "cur_applicable": 7982312,
+        "name": "调色板 ≤256 色（位打包索引 + 色表）",
+        "rects": 16068,
+        "saved": 773979,
+        "side_bytes": 3826050,
+        "us": 287326,
+        "wins": 8283
+      }
+    ],
+    "skipped": 0
+  },
+  "scenes": [
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            112,
+            176739,
+            31511
+          ],
+          [
+            118,
+            2155128,
+            63769
+          ],
+          [
+            48,
+            152563,
+            16255
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 2484430,
+            "cur_applicable": 2484430,
+            "name": "zstd3 重压（对照）",
+            "rects": 278,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 17010,
+            "wins": 0
+          },
+          {
+            "bytes": 2456544,
+            "cur_applicable": 2484430,
+            "name": "zstd1",
+            "rects": 278,
+            "saved": 35074,
+            "side_bytes": 0,
+            "us": 11198,
+            "wins": 99
+          },
+          {
+            "bytes": 2454610,
+            "cur_applicable": 2484430,
+            "name": "zstd5",
+            "rects": 278,
+            "saved": 42208,
+            "side_bytes": 0,
+            "us": 39785,
+            "wins": 210
+          },
+          {
+            "bytes": 2437166,
+            "cur_applicable": 2484430,
+            "name": "zstd9",
+            "rects": 278,
+            "saved": 49867,
+            "side_bytes": 0,
+            "us": 79781,
+            "wins": 222
+          },
+          {
+            "bytes": 2336615,
+            "cur_applicable": 2484430,
+            "name": "zstd19",
+            "rects": 278,
+            "saved": 147827,
+            "side_bytes": 0,
+            "us": 1004520,
+            "wins": 259
+          },
+          {
+            "bytes": 3441033,
+            "cur_applicable": 2484430,
+            "name": "LZ4 块",
+            "rects": 278,
+            "saved": 99,
+            "side_bytes": 0,
+            "us": 7748,
+            "wins": 14
+          },
+          {
+            "bytes": 2664871,
+            "cur_applicable": 2484430,
+            "name": "deflate1",
+            "rects": 278,
+            "saved": 7765,
+            "side_bytes": 0,
+            "us": 28292,
+            "wins": 97
+          },
+          {
+            "bytes": 2503197,
+            "cur_applicable": 2484430,
+            "name": "deflate6",
+            "rects": 278,
+            "saved": 26010,
+            "side_bytes": 0,
+            "us": 127676,
+            "wins": 175
+          }
+        ],
+        "cur_bytes": 2484430,
+        "cur_decompress_us": 8283,
+        "ibc": [
+          26588,
+          1757,
+          1701632,
+          112448,
+          48163,
+          130
+        ],
+        "oracle_saved": 111535,
+        "px": 3886347,
+        "rects": 278,
+        "rep": [
+          {
+            "bytes": 3088655,
+            "cur_applicable": 2484430,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 278,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 22312,
+            "wins": 0
+          },
+          {
+            "bytes": 3051298,
+            "cur_applicable": 2484430,
+            "name": "平面化 RGB",
+            "rects": 278,
+            "saved": 65842,
+            "side_bytes": 0,
+            "us": 23120,
+            "wins": 103
+          },
+          {
+            "bytes": 3057529,
+            "cur_applicable": 2484430,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 278,
+            "saved": 84857,
+            "side_bytes": 0,
+            "us": 19149,
+            "wins": 119
+          },
+          {
+            "bytes": 2764267,
+            "cur_applicable": 2484430,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 278,
+            "saved": 61952,
+            "side_bytes": 0,
+            "us": 38571,
+            "wins": 102
+          },
+          {
+            "bytes": 2830845,
+            "cur_applicable": 2484430,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 278,
+            "saved": 44607,
+            "side_bytes": 0,
+            "us": 38423,
+            "wins": 86
+          },
+          {
+            "bytes": 2675106,
+            "cur_applicable": 2484430,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 278,
+            "saved": 70156,
+            "side_bytes": 0,
+            "us": 59345,
+            "wins": 124
+          },
+          {
+            "bytes": 115846,
+            "cur_applicable": 126693,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 149,
+            "saved": 17989,
+            "side_bytes": 45578,
+            "us": 5151,
+            "wins": 60
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            124,
+            148898,
+            23973
+          ],
+          [
+            82,
+            930010,
+            28619
+          ],
+          [
+            57,
+            259171,
+            15347
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 1338079,
+            "cur_applicable": 1338079,
+            "name": "zstd3 重压（对照）",
+            "rects": 263,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 9686,
+            "wins": 0
+          },
+          {
+            "bytes": 1322027,
+            "cur_applicable": 1338079,
+            "name": "zstd1",
+            "rects": 263,
+            "saved": 21835,
+            "side_bytes": 0,
+            "us": 6563,
+            "wins": 78
+          },
+          {
+            "bytes": 1310353,
+            "cur_applicable": 1338079,
+            "name": "zstd5",
+            "rects": 263,
+            "saved": 28957,
+            "side_bytes": 0,
+            "us": 22076,
+            "wins": 211
+          },
+          {
+            "bytes": 1306720,
+            "cur_applicable": 1338079,
+            "name": "zstd9",
+            "rects": 263,
+            "saved": 31531,
+            "side_bytes": 0,
+            "us": 45429,
+            "wins": 213
+          },
+          {
+            "bytes": 1248733,
+            "cur_applicable": 1338079,
+            "name": "zstd19",
+            "rects": 263,
+            "saved": 89368,
+            "side_bytes": 0,
+            "us": 483822,
+            "wins": 255
+          },
+          {
+            "bytes": 1821454,
+            "cur_applicable": 1338079,
+            "name": "LZ4 块",
+            "rects": 263,
+            "saved": 37,
+            "side_bytes": 0,
+            "us": 4098,
+            "wins": 7
+          },
+          {
+            "bytes": 1426786,
+            "cur_applicable": 1338079,
+            "name": "deflate1",
+            "rects": 263,
+            "saved": 7331,
+            "side_bytes": 0,
+            "us": 16503,
+            "wins": 78
+          },
+          {
+            "bytes": 1331938,
+            "cur_applicable": 1338079,
+            "name": "deflate6",
+            "rects": 263,
+            "saved": 21617,
+            "side_bytes": 0,
+            "us": 64362,
+            "wins": 144
+          }
+        ],
+        "cur_bytes": 1338079,
+        "cur_decompress_us": 5255,
+        "ibc": [
+          13292,
+          309,
+          850688,
+          19776,
+          9279,
+          133
+        ],
+        "oracle_saved": 67939,
+        "px": 2495276,
+        "rects": 263,
+        "rep": [
+          {
+            "bytes": 1895617,
+            "cur_applicable": 1338079,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 263,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 15428,
+            "wins": 0
+          },
+          {
+            "bytes": 1881405,
+            "cur_applicable": 1338079,
+            "name": "平面化 RGB",
+            "rects": 263,
+            "saved": 37633,
+            "side_bytes": 0,
+            "us": 14683,
+            "wins": 83
+          },
+          {
+            "bytes": 1901115,
+            "cur_applicable": 1338079,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 263,
+            "saved": 47367,
+            "side_bytes": 0,
+            "us": 12905,
+            "wins": 115
+          },
+          {
+            "bytes": 1682215,
+            "cur_applicable": 1338079,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 263,
+            "saved": 36110,
+            "side_bytes": 0,
+            "us": 24787,
+            "wins": 89
+          },
+          {
+            "bytes": 1740339,
+            "cur_applicable": 1338079,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 263,
+            "saved": 25246,
+            "side_bytes": 0,
+            "us": 24360,
+            "wins": 69
+          },
+          {
+            "bytes": 1615950,
+            "cur_applicable": 1338079,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 263,
+            "saved": 44598,
+            "side_bytes": 0,
+            "us": 36956,
+            "wins": 118
+          },
+          {
+            "bytes": 103400,
+            "cur_applicable": 113858,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 154,
+            "saved": 17944,
+            "side_bytes": 38653,
+            "us": 4778,
+            "wins": 67
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            174,
+            193867,
+            35499
+          ],
+          [
+            166,
+            2194243,
+            58509
+          ],
+          [
+            67,
+            193294,
+            14717
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 2581404,
+            "cur_applicable": 2581404,
+            "name": "zstd3 重压（对照）",
+            "rects": 407,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 18375,
+            "wins": 0
+          },
+          {
+            "bytes": 2544596,
+            "cur_applicable": 2581404,
+            "name": "zstd1",
+            "rects": 407,
+            "saved": 44831,
+            "side_bytes": 0,
+            "us": 12286,
+            "wins": 130
+          },
+          {
+            "bytes": 2530245,
+            "cur_applicable": 2581404,
+            "name": "zstd5",
+            "rects": 407,
+            "saved": 57324,
+            "side_bytes": 0,
+            "us": 42267,
+            "wins": 307
+          },
+          {
+            "bytes": 2522930,
+            "cur_applicable": 2581404,
+            "name": "zstd9",
+            "rects": 407,
+            "saved": 59589,
+            "side_bytes": 0,
+            "us": 85815,
+            "wins": 314
+          },
+          {
+            "bytes": 2417363,
+            "cur_applicable": 2581404,
+            "name": "zstd19",
+            "rects": 407,
+            "saved": 164060,
+            "side_bytes": 0,
+            "us": 1040395,
+            "wins": 371
+          },
+          {
+            "bytes": 3559433,
+            "cur_applicable": 2581404,
+            "name": "LZ4 块",
+            "rects": 407,
+            "saved": 267,
+            "side_bytes": 0,
+            "us": 7732,
+            "wins": 41
+          },
+          {
+            "bytes": 2758711,
+            "cur_applicable": 2581404,
+            "name": "deflate1",
+            "rects": 407,
+            "saved": 7895,
+            "side_bytes": 0,
+            "us": 31078,
+            "wins": 129
+          },
+          {
+            "bytes": 2585314,
+            "cur_applicable": 2581404,
+            "name": "deflate6",
+            "rects": 407,
+            "saved": 31029,
+            "side_bytes": 0,
+            "us": 127960,
+            "wins": 246
+          }
+        ],
+        "cur_bytes": 2581404,
+        "cur_decompress_us": 8918,
+        "ibc": [
+          26263,
+          1898,
+          1680832,
+          121472,
+          49628,
+          203
+        ],
+        "oracle_saved": 108725,
+        "px": 4072797,
+        "rects": 407,
+        "rep": [
+          {
+            "bytes": 3267314,
+            "cur_applicable": 2581404,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 407,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 24497,
+            "wins": 0
+          },
+          {
+            "bytes": 3235122,
+            "cur_applicable": 2581404,
+            "name": "平面化 RGB",
+            "rects": 407,
+            "saved": 56299,
+            "side_bytes": 0,
+            "us": 25258,
+            "wins": 123
+          },
+          {
+            "bytes": 3227374,
+            "cur_applicable": 2581404,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 407,
+            "saved": 77917,
+            "side_bytes": 0,
+            "us": 21617,
+            "wins": 157
+          },
+          {
+            "bytes": 2944527,
+            "cur_applicable": 2581404,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 407,
+            "saved": 56993,
+            "side_bytes": 0,
+            "us": 41805,
+            "wins": 144
+          },
+          {
+            "bytes": 3024603,
+            "cur_applicable": 2581404,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 407,
+            "saved": 38359,
+            "side_bytes": 0,
+            "us": 40842,
+            "wins": 107
+          },
+          {
+            "bytes": 2852670,
+            "cur_applicable": 2581404,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 407,
+            "saved": 65194,
+            "side_bytes": 0,
+            "us": 62128,
+            "wins": 160
+          },
+          {
+            "bytes": 161262,
+            "cur_applicable": 174329,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 224,
+            "saved": 28521,
+            "side_bytes": 59678,
+            "us": 7626,
+            "wins": 96
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            161,
+            523070,
+            87323
+          ],
+          [
+            203,
+            8209433,
+            71781
+          ],
+          [
+            46,
+            196531,
+            19759
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 8929034,
+            "cur_applicable": 8929034,
+            "name": "zstd3 重压（对照）",
+            "rects": 410,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 62674,
+            "wins": 0
+          },
+          {
+            "bytes": 8697750,
+            "cur_applicable": 8929034,
+            "name": "zstd1",
+            "rects": 410,
+            "saved": 245845,
+            "side_bytes": 0,
+            "us": 38617,
+            "wins": 204
+          },
+          {
+            "bytes": 8765906,
+            "cur_applicable": 8929034,
+            "name": "zstd5",
+            "rects": 410,
+            "saved": 230052,
+            "side_bytes": 0,
+            "us": 140207,
+            "wins": 291
+          },
+          {
+            "bytes": 8719879,
+            "cur_applicable": 8929034,
+            "name": "zstd9",
+            "rects": 410,
+            "saved": 233896,
+            "side_bytes": 0,
+            "us": 307915,
+            "wins": 337
+          },
+          {
+            "bytes": 8264517,
+            "cur_applicable": 8929034,
+            "name": "zstd19",
+            "rects": 410,
+            "saved": 664563,
+            "side_bytes": 0,
+            "us": 3823641,
+            "wins": 403
+          },
+          {
+            "bytes": 12975274,
+            "cur_applicable": 8929034,
+            "name": "LZ4 块",
+            "rects": 410,
+            "saved": 96,
+            "side_bytes": 0,
+            "us": 25825,
+            "wins": 12
+          },
+          {
+            "bytes": 9513157,
+            "cur_applicable": 8929034,
+            "name": "deflate1",
+            "rects": 410,
+            "saved": 12003,
+            "side_bytes": 0,
+            "us": 101555,
+            "wins": 102
+          },
+          {
+            "bytes": 8935520,
+            "cur_applicable": 8929034,
+            "name": "deflate6",
+            "rects": 410,
+            "saved": 116296,
+            "side_bytes": 0,
+            "us": 610493,
+            "wins": 249
+          }
+        ],
+        "cur_bytes": 8929034,
+        "cur_decompress_us": 21236,
+        "ibc": [
+          97537,
+          1589,
+          6242368,
+          101696,
+          37692,
+          149
+        ],
+        "oracle_saved": 178863,
+        "px": 8911302,
+        "rects": 410,
+        "rep": [
+          {
+            "bytes": 10764958,
+            "cur_applicable": 8929034,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 410,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 67138,
+            "wins": 0
+          },
+          {
+            "bytes": 11074795,
+            "cur_applicable": 8929034,
+            "name": "平面化 RGB",
+            "rects": 410,
+            "saved": 87002,
+            "side_bytes": 0,
+            "us": 73343,
+            "wins": 125
+          },
+          {
+            "bytes": 10935378,
+            "cur_applicable": 8929034,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 410,
+            "saved": 112013,
+            "side_bytes": 0,
+            "us": 65419,
+            "wins": 156
+          },
+          {
+            "bytes": 10093967,
+            "cur_applicable": 8929034,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 410,
+            "saved": 88265,
+            "side_bytes": 0,
+            "us": 111635,
+            "wins": 152
+          },
+          {
+            "bytes": 10185608,
+            "cur_applicable": 8929034,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 410,
+            "saved": 61865,
+            "side_bytes": 0,
+            "us": 110330,
+            "wins": 119
+          },
+          {
+            "bytes": 9682490,
+            "cur_applicable": 8929034,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 410,
+            "saved": 102461,
+            "side_bytes": 0,
+            "us": 184458,
+            "wins": 170
+          },
+          {
+            "bytes": 220553,
+            "cur_applicable": 279486,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 173,
+            "saved": 62336,
+            "side_bytes": 60278,
+            "us": 9154,
+            "wins": 113
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            378,
+            317856,
+            23601
+          ],
+          [
+            48,
+            206773,
+            9012
+          ],
+          [
+            373,
+            376852,
+            5060
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 901481,
+            "cur_applicable": 901481,
+            "name": "zstd3 重压（对照）",
+            "rects": 799,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 10323,
+            "wins": 0
+          },
+          {
+            "bytes": 924921,
+            "cur_applicable": 901481,
+            "name": "zstd1",
+            "rects": 799,
+            "saved": 2267,
+            "side_bytes": 0,
+            "us": 9119,
+            "wins": 234
+          },
+          {
+            "bytes": 878090,
+            "cur_applicable": 901481,
+            "name": "zstd5",
+            "rects": 799,
+            "saved": 27055,
+            "side_bytes": 0,
+            "us": 27093,
+            "wins": 610
+          },
+          {
+            "bytes": 849428,
+            "cur_applicable": 901481,
+            "name": "zstd9",
+            "rects": 799,
+            "saved": 52200,
+            "side_bytes": 0,
+            "us": 53168,
+            "wins": 760
+          },
+          {
+            "bytes": 762955,
+            "cur_applicable": 901481,
+            "name": "zstd19",
+            "rects": 799,
+            "saved": 138545,
+            "side_bytes": 0,
+            "us": 1065895,
+            "wins": 774
+          },
+          {
+            "bytes": 1355841,
+            "cur_applicable": 901481,
+            "name": "LZ4 块",
+            "rects": 799,
+            "saved": 513,
+            "side_bytes": 0,
+            "us": 6468,
+            "wins": 100
+          },
+          {
+            "bytes": 1164491,
+            "cur_applicable": 901481,
+            "name": "deflate1",
+            "rects": 799,
+            "saved": 7282,
+            "side_bytes": 0,
+            "us": 22487,
+            "wins": 377
+          },
+          {
+            "bytes": 947817,
+            "cur_applicable": 901481,
+            "name": "deflate6",
+            "rects": 799,
+            "saved": 48942,
+            "side_bytes": 0,
+            "us": 66781,
+            "wins": 748
+          }
+        ],
+        "cur_bytes": 901481,
+        "cur_decompress_us": 5965,
+        "ibc": [
+          23484,
+          8420,
+          1502976,
+          538880,
+          223239,
+          176
+        ],
+        "oracle_saved": 37673,
+        "px": 4681293,
+        "rects": 799,
+        "rep": [
+          {
+            "bytes": 1062909,
+            "cur_applicable": 901481,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 799,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 16281,
+            "wins": 0
+          },
+          {
+            "bytes": 1426575,
+            "cur_applicable": 901481,
+            "name": "平面化 RGB",
+            "rects": 799,
+            "saved": 305,
+            "side_bytes": 0,
+            "us": 22091,
+            "wins": 6
+          },
+          {
+            "bytes": 1202668,
+            "cur_applicable": 901481,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 799,
+            "saved": 5145,
+            "side_bytes": 0,
+            "us": 15948,
+            "wins": 110
+          },
+          {
+            "bytes": 1545823,
+            "cur_applicable": 901481,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 799,
+            "saved": 436,
+            "side_bytes": 0,
+            "us": 39911,
+            "wins": 25
+          },
+          {
+            "bytes": 1454703,
+            "cur_applicable": 901481,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 799,
+            "saved": 458,
+            "side_bytes": 0,
+            "us": 39123,
+            "wins": 10
+          },
+          {
+            "bytes": 1433880,
+            "cur_applicable": 901481,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 799,
+            "saved": 906,
+            "side_bytes": 0,
+            "us": 51536,
+            "wins": 25
+          },
+          {
+            "bytes": 409505,
+            "cur_applicable": 365988,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 736,
+            "saved": 35474,
+            "side_bytes": 198694,
+            "us": 13619,
+            "wins": 387
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "com.absinthe.libchecker/canvas/20261212-164852"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            155,
+            149438,
+            7994
+          ],
+          [
+            9,
+            23605,
+            2776
+          ],
+          [
+            244,
+            269671,
+            2641
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 442714,
+            "cur_applicable": 442714,
+            "name": "zstd3 重压（对照）",
+            "rects": 408,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 6099,
+            "wins": 0
+          },
+          {
+            "bytes": 464204,
+            "cur_applicable": 442714,
+            "name": "zstd1",
+            "rects": 408,
+            "saved": 600,
+            "side_bytes": 0,
+            "us": 5485,
+            "wins": 48
+          },
+          {
+            "bytes": 427217,
+            "cur_applicable": 442714,
+            "name": "zstd5",
+            "rects": 408,
+            "saved": 18632,
+            "side_bytes": 0,
+            "us": 15950,
+            "wins": 313
+          },
+          {
+            "bytes": 409868,
+            "cur_applicable": 442714,
+            "name": "zstd9",
+            "rects": 408,
+            "saved": 32985,
+            "side_bytes": 0,
+            "us": 33197,
+            "wins": 358
+          },
+          {
+            "bytes": 370798,
+            "cur_applicable": 442714,
+            "name": "zstd19",
+            "rects": 408,
+            "saved": 71922,
+            "side_bytes": 0,
+            "us": 565843,
+            "wins": 392
+          },
+          {
+            "bytes": 779357,
+            "cur_applicable": 442714,
+            "name": "LZ4 块",
+            "rects": 408,
+            "saved": 263,
+            "side_bytes": 0,
+            "us": 4450,
+            "wins": 49
+          },
+          {
+            "bytes": 675569,
+            "cur_applicable": 442714,
+            "name": "deflate1",
+            "rects": 408,
+            "saved": 2679,
+            "side_bytes": 0,
+            "us": 13274,
+            "wins": 156
+          },
+          {
+            "bytes": 520576,
+            "cur_applicable": 442714,
+            "name": "deflate6",
+            "rects": 408,
+            "saved": 16167,
+            "side_bytes": 0,
+            "us": 43111,
+            "wins": 368
+          }
+        ],
+        "cur_bytes": 442714,
+        "cur_decompress_us": 4096,
+        "ibc": [
+          14185,
+          2036,
+          907840,
+          130304,
+          64561,
+          115
+        ],
+        "oracle_saved": 13411,
+        "px": 3637843,
+        "rects": 408,
+        "rep": [
+          {
+            "bytes": 569611,
+            "cur_applicable": 442714,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 408,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 10720,
+            "wins": 0
+          },
+          {
+            "bytes": 770708,
+            "cur_applicable": 442714,
+            "name": "平面化 RGB",
+            "rects": 408,
+            "saved": 332,
+            "side_bytes": 0,
+            "us": 14718,
+            "wins": 7
+          },
+          {
+            "bytes": 660651,
+            "cur_applicable": 442714,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 408,
+            "saved": 2133,
+            "side_bytes": 0,
+            "us": 10227,
+            "wins": 38
+          },
+          {
+            "bytes": 834025,
+            "cur_applicable": 442714,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 408,
+            "saved": 59,
+            "side_bytes": 0,
+            "us": 28127,
+            "wins": 10
+          },
+          {
+            "bytes": 788614,
+            "cur_applicable": 442714,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 408,
+            "saved": 281,
+            "side_bytes": 0,
+            "us": 28048,
+            "wins": 7
+          },
+          {
+            "bytes": 775538,
+            "cur_applicable": 442714,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 408,
+            "saved": 433,
+            "side_bytes": 0,
+            "us": 35715,
+            "wins": 11
+          },
+          {
+            "bytes": 254067,
+            "cur_applicable": 195174,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 388,
+            "saved": 12769,
+            "side_bytes": 128293,
+            "us": 8363,
+            "wins": 146
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "com.absinthe.libchecker/drag3s/20261212-164840"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            610,
+            360034,
+            22180
+          ],
+          [
+            35,
+            168811,
+            6578
+          ],
+          [
+            817,
+            618903,
+            6935
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 1147748,
+            "cur_applicable": 1147748,
+            "name": "zstd3 重压（对照）",
+            "rects": 1462,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 14607,
+            "wins": 0
+          },
+          {
+            "bytes": 1180178,
+            "cur_applicable": 1147748,
+            "name": "zstd1",
+            "rects": 1462,
+            "saved": 3176,
+            "side_bytes": 0,
+            "us": 13334,
+            "wins": 319
+          },
+          {
+            "bytes": 1113793,
+            "cur_applicable": 1147748,
+            "name": "zstd5",
+            "rects": 1462,
+            "saved": 38788,
+            "side_bytes": 0,
+            "us": 35710,
+            "wins": 1147
+          },
+          {
+            "bytes": 1077050,
+            "cur_applicable": 1147748,
+            "name": "zstd9",
+            "rects": 1462,
+            "saved": 71007,
+            "side_bytes": 0,
+            "us": 73364,
+            "wins": 1344
+          },
+          {
+            "bytes": 973997,
+            "cur_applicable": 1147748,
+            "name": "zstd19",
+            "rects": 1462,
+            "saved": 173812,
+            "side_bytes": 0,
+            "us": 1418748,
+            "wins": 1398
+          },
+          {
+            "bytes": 1691243,
+            "cur_applicable": 1147748,
+            "name": "LZ4 块",
+            "rects": 1462,
+            "saved": 828,
+            "side_bytes": 0,
+            "us": 8856,
+            "wins": 181
+          },
+          {
+            "bytes": 1456879,
+            "cur_applicable": 1147748,
+            "name": "deflate1",
+            "rects": 1462,
+            "saved": 12544,
+            "side_bytes": 0,
+            "us": 35097,
+            "wins": 707
+          },
+          {
+            "bytes": 1184362,
+            "cur_applicable": 1147748,
+            "name": "deflate6",
+            "rects": 1462,
+            "saved": 69876,
+            "side_bytes": 0,
+            "us": 93970,
+            "wins": 1352
+          }
+        ],
+        "cur_bytes": 1147748,
+        "cur_decompress_us": 8502,
+        "ibc": [
+          28739,
+          9495,
+          1839296,
+          607680,
+          283597,
+          341
+        ],
+        "oracle_saved": 35693,
+        "px": 5515361,
+        "rects": 1462,
+        "rep": [
+          {
+            "bytes": 1480780,
+            "cur_applicable": 1147748,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 1462,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 23350,
+            "wins": 0
+          },
+          {
+            "bytes": 1933014,
+            "cur_applicable": 1147748,
+            "name": "平面化 RGB",
+            "rects": 1462,
+            "saved": 158,
+            "side_bytes": 0,
+            "us": 31100,
+            "wins": 3
+          },
+          {
+            "bytes": 1611894,
+            "cur_applicable": 1147748,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 1462,
+            "saved": 8425,
+            "side_bytes": 0,
+            "us": 23759,
+            "wins": 195
+          },
+          {
+            "bytes": 2088306,
+            "cur_applicable": 1147748,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 1462,
+            "saved": 241,
+            "side_bytes": 0,
+            "us": 53403,
+            "wins": 37
+          },
+          {
+            "bytes": 1978921,
+            "cur_applicable": 1147748,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 1462,
+            "saved": 296,
+            "side_bytes": 0,
+            "us": 50969,
+            "wins": 12
+          },
+          {
+            "bytes": 1941304,
+            "cur_applicable": 1147748,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 1462,
+            "saved": 502,
+            "side_bytes": 0,
+            "us": 66277,
+            "wins": 39
+          },
+          {
+            "bytes": 774813,
+            "cur_applicable": 623722,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 1407,
+            "saved": 32844,
+            "side_bytes": 392844,
+            "us": 24826,
+            "wins": 627
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "com.absinthe.libchecker/fling/20261212-164819"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            233,
+            158089,
+            11974
+          ],
+          [
+            15,
+            74225,
+            1130
+          ],
+          [
+            303,
+            390585,
+            2234
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 622899,
+            "cur_applicable": 622899,
+            "name": "zstd3 重压（对照）",
+            "rects": 551,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 8281,
+            "wins": 0
+          },
+          {
+            "bytes": 645232,
+            "cur_applicable": 622899,
+            "name": "zstd1",
+            "rects": 551,
+            "saved": 963,
+            "side_bytes": 0,
+            "us": 7419,
+            "wins": 125
+          },
+          {
+            "bytes": 604307,
+            "cur_applicable": 622899,
+            "name": "zstd5",
+            "rects": 551,
+            "saved": 22552,
+            "side_bytes": 0,
+            "us": 21830,
+            "wins": 439
+          },
+          {
+            "bytes": 579201,
+            "cur_applicable": 622899,
+            "name": "zstd9",
+            "rects": 551,
+            "saved": 43710,
+            "side_bytes": 0,
+            "us": 43519,
+            "wins": 517
+          },
+          {
+            "bytes": 519182,
+            "cur_applicable": 622899,
+            "name": "zstd19",
+            "rects": 551,
+            "saved": 103740,
+            "side_bytes": 0,
+            "us": 863299,
+            "wins": 530
+          },
+          {
+            "bytes": 1002885,
+            "cur_applicable": 622899,
+            "name": "LZ4 块",
+            "rects": 551,
+            "saved": 360,
+            "side_bytes": 0,
+            "us": 5588,
+            "wins": 72
+          },
+          {
+            "bytes": 861076,
+            "cur_applicable": 622899,
+            "name": "deflate1",
+            "rects": 551,
+            "saved": 4530,
+            "side_bytes": 0,
+            "us": 17483,
+            "wins": 238
+          },
+          {
+            "bytes": 668993,
+            "cur_applicable": 622899,
+            "name": "deflate6",
+            "rects": 551,
+            "saved": 35534,
+            "side_bytes": 0,
+            "us": 56360,
+            "wins": 476
+          }
+        ],
+        "cur_bytes": 622899,
+        "cur_decompress_us": 5699,
+        "ibc": [
+          20052,
+          4728,
+          1283328,
+          302592,
+          126465,
+          138
+        ],
+        "oracle_saved": 15338,
+        "px": 4666384,
+        "rects": 551,
+        "rep": [
+          {
+            "bytes": 829336,
+            "cur_applicable": 622899,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 551,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 14647,
+            "wins": 0
+          },
+          {
+            "bytes": 1128950,
+            "cur_applicable": 622899,
+            "name": "平面化 RGB",
+            "rects": 551,
+            "saved": 127,
+            "side_bytes": 0,
+            "us": 20128,
+            "wins": 3
+          },
+          {
+            "bytes": 963852,
+            "cur_applicable": 622899,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 551,
+            "saved": 2371,
+            "side_bytes": 0,
+            "us": 14174,
+            "wins": 58
+          },
+          {
+            "bytes": 1229539,
+            "cur_applicable": 622899,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 551,
+            "saved": 68,
+            "side_bytes": 0,
+            "us": 37755,
+            "wins": 11
+          },
+          {
+            "bytes": 1156447,
+            "cur_applicable": 622899,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 551,
+            "saved": 211,
+            "side_bytes": 0,
+            "us": 36897,
+            "wins": 8
+          },
+          {
+            "bytes": 1140854,
+            "cur_applicable": 622899,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 551,
+            "saved": 234,
+            "side_bytes": 0,
+            "us": 47799,
+            "wins": 13
+          },
+          {
+            "bytes": 302600,
+            "cur_applicable": 249193,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 512,
+            "saved": 14455,
+            "side_bytes": 151985,
+            "us": 10206,
+            "wins": 217
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1257,
+            903628,
+            74068
+          ],
+          [
+            25,
+            112189,
+            18634
+          ],
+          [
+            608,
+            269253,
+            3621
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 1285070,
+            "cur_applicable": 1285070,
+            "name": "zstd3 重压（对照）",
+            "rects": 1890,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 16126,
+            "wins": 0
+          },
+          {
+            "bytes": 1299269,
+            "cur_applicable": 1285070,
+            "name": "zstd1",
+            "rects": 1890,
+            "saved": 4194,
+            "side_bytes": 0,
+            "us": 15298,
+            "wins": 354
+          },
+          {
+            "bytes": 1238850,
+            "cur_applicable": 1285070,
+            "name": "zstd5",
+            "rects": 1890,
+            "saved": 46714,
+            "side_bytes": 0,
+            "us": 38559,
+            "wins": 1659
+          },
+          {
+            "bytes": 1216245,
+            "cur_applicable": 1285070,
+            "name": "zstd9",
+            "rects": 1890,
+            "saved": 68865,
+            "side_bytes": 0,
+            "us": 87085,
+            "wins": 1824
+          },
+          {
+            "bytes": 1086701,
+            "cur_applicable": 1285070,
+            "name": "zstd19",
+            "rects": 1890,
+            "saved": 198376,
+            "side_bytes": 0,
+            "us": 1126607,
+            "wins": 1858
+          },
+          {
+            "bytes": 1620248,
+            "cur_applicable": 1285070,
+            "name": "LZ4 块",
+            "rects": 1890,
+            "saved": 315,
+            "side_bytes": 0,
+            "us": 7689,
+            "wins": 55
+          },
+          {
+            "bytes": 1375563,
+            "cur_applicable": 1285070,
+            "name": "deflate1",
+            "rects": 1890,
+            "saved": 24180,
+            "side_bytes": 0,
+            "us": 45371,
+            "wins": 848
+          },
+          {
+            "bytes": 1180547,
+            "cur_applicable": 1285070,
+            "name": "deflate6",
+            "rects": 1890,
+            "saved": 105932,
+            "side_bytes": 0,
+            "us": 81110,
+            "wins": 1708
+          }
+        ],
+        "cur_bytes": 1285070,
+        "cur_decompress_us": 9804,
+        "ibc": [
+          22164,
+          649,
+          1418496,
+          41536,
+          14679,
+          914
+        ],
+        "oracle_saved": 96323,
+        "px": 3317314,
+        "rects": 1890,
+        "rep": [
+          {
+            "bytes": 1363207,
+            "cur_applicable": 1285070,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 1890,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 23864,
+            "wins": 0
+          },
+          {
+            "bytes": 1730089,
+            "cur_applicable": 1285070,
+            "name": "平面化 RGB",
+            "rects": 1890,
+            "saved": 10922,
+            "side_bytes": 0,
+            "us": 26657,
+            "wins": 33
+          },
+          {
+            "bytes": 1360341,
+            "cur_applicable": 1285070,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 1890,
+            "saved": 64778,
+            "side_bytes": 0,
+            "us": 22005,
+            "wins": 915
+          },
+          {
+            "bytes": 1888692,
+            "cur_applicable": 1285070,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 1890,
+            "saved": 7425,
+            "side_bytes": 0,
+            "us": 39215,
+            "wins": 29
+          },
+          {
+            "bytes": 1904523,
+            "cur_applicable": 1285070,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 1890,
+            "saved": 7312,
+            "side_bytes": 0,
+            "us": 38640,
+            "wins": 31
+          },
+          {
+            "bytes": 1825699,
+            "cur_applicable": 1285070,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 1890,
+            "saved": 7119,
+            "side_bytes": 0,
+            "us": 48606,
+            "wins": 31
+          },
+          {
+            "bytes": 874282,
+            "cur_applicable": 857953,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 1821,
+            "saved": 47815,
+            "side_bytes": 461469,
+            "us": 27949,
+            "wins": 816
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "com.android.settings/canvas/20261212-164619"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1119,
+            996864,
+            95933
+          ],
+          [
+            8,
+            27371,
+            3250
+          ],
+          [
+            380,
+            161827,
+            2055
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 1186062,
+            "cur_applicable": 1186062,
+            "name": "zstd3 重压（对照）",
+            "rects": 1507,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 13812,
+            "wins": 0
+          },
+          {
+            "bytes": 1199819,
+            "cur_applicable": 1186062,
+            "name": "zstd1",
+            "rects": 1507,
+            "saved": 3137,
+            "side_bytes": 0,
+            "us": 13973,
+            "wins": 244
+          },
+          {
+            "bytes": 1142372,
+            "cur_applicable": 1186062,
+            "name": "zstd5",
+            "rects": 1507,
+            "saved": 44100,
+            "side_bytes": 0,
+            "us": 32770,
+            "wins": 1264
+          },
+          {
+            "bytes": 1122389,
+            "cur_applicable": 1186062,
+            "name": "zstd9",
+            "rects": 1507,
+            "saved": 63731,
+            "side_bytes": 0,
+            "us": 86236,
+            "wins": 1412
+          },
+          {
+            "bytes": 972700,
+            "cur_applicable": 1186062,
+            "name": "zstd19",
+            "rects": 1507,
+            "saved": 213398,
+            "side_bytes": 0,
+            "us": 964678,
+            "wins": 1445
+          },
+          {
+            "bytes": 1503815,
+            "cur_applicable": 1186062,
+            "name": "LZ4 块",
+            "rects": 1507,
+            "saved": 540,
+            "side_bytes": 0,
+            "us": 7073,
+            "wins": 92
+          },
+          {
+            "bytes": 1244340,
+            "cur_applicable": 1186062,
+            "name": "deflate1",
+            "rects": 1507,
+            "saved": 32133,
+            "side_bytes": 0,
+            "us": 37742,
+            "wins": 759
+          },
+          {
+            "bytes": 1062217,
+            "cur_applicable": 1186062,
+            "name": "deflate6",
+            "rects": 1507,
+            "saved": 124821,
+            "side_bytes": 0,
+            "us": 69894,
+            "wins": 1382
+          }
+        ],
+        "cur_bytes": 1186062,
+        "cur_decompress_us": 8154,
+        "ibc": [
+          19783,
+          141,
+          1266112,
+          9024,
+          4235,
+          651
+        ],
+        "oracle_saved": 101238,
+        "px": 2740278,
+        "rects": 1507,
+        "rep": [
+          {
+            "bytes": 1223259,
+            "cur_applicable": 1186062,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 1507,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 21078,
+            "wins": 0
+          },
+          {
+            "bytes": 1634149,
+            "cur_applicable": 1186062,
+            "name": "平面化 RGB",
+            "rects": 1507,
+            "saved": 6802,
+            "side_bytes": 0,
+            "us": 22946,
+            "wins": 29
+          },
+          {
+            "bytes": 1280602,
+            "cur_applicable": 1186062,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 1507,
+            "saved": 39370,
+            "side_bytes": 0,
+            "us": 19066,
+            "wins": 779
+          },
+          {
+            "bytes": 1810793,
+            "cur_applicable": 1186062,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 1507,
+            "saved": 3869,
+            "side_bytes": 0,
+            "us": 32932,
+            "wins": 29
+          },
+          {
+            "bytes": 1824560,
+            "cur_applicable": 1186062,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 1507,
+            "saved": 4411,
+            "side_bytes": 0,
+            "us": 32549,
+            "wins": 32
+          },
+          {
+            "bytes": 1752786,
+            "cur_applicable": 1186062,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 1507,
+            "saved": 4219,
+            "side_bytes": 0,
+            "us": 41497,
+            "wins": 32
+          },
+          {
+            "bytes": 728825,
+            "cur_applicable": 767101,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 1440,
+            "saved": 77658,
+            "side_bytes": 361248,
+            "us": 23595,
+            "wins": 758
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "com.android.settings/drag3s/20261212-164557"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1120,
+            882320,
+            89133
+          ],
+          [
+            40,
+            141783,
+            28669
+          ],
+          [
+            409,
+            215286,
+            5273
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 1239389,
+            "cur_applicable": 1239389,
+            "name": "zstd3 重压（对照）",
+            "rects": 1569,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 14960,
+            "wins": 0
+          },
+          {
+            "bytes": 1254302,
+            "cur_applicable": 1239389,
+            "name": "zstd1",
+            "rects": 1569,
+            "saved": 4617,
+            "side_bytes": 0,
+            "us": 14852,
+            "wins": 283
+          },
+          {
+            "bytes": 1190168,
+            "cur_applicable": 1239389,
+            "name": "zstd5",
+            "rects": 1569,
+            "saved": 49580,
+            "side_bytes": 0,
+            "us": 36386,
+            "wins": 1341
+          },
+          {
+            "bytes": 1167807,
+            "cur_applicable": 1239389,
+            "name": "zstd9",
+            "rects": 1569,
+            "saved": 71626,
+            "side_bytes": 0,
+            "us": 83783,
+            "wins": 1461
+          },
+          {
+            "bytes": 1032108,
+            "cur_applicable": 1239389,
+            "name": "zstd19",
+            "rects": 1569,
+            "saved": 207303,
+            "side_bytes": 0,
+            "us": 1194822,
+            "wins": 1487
+          },
+          {
+            "bytes": 1600267,
+            "cur_applicable": 1239389,
+            "name": "LZ4 块",
+            "rects": 1569,
+            "saved": 630,
+            "side_bytes": 0,
+            "us": 7628,
+            "wins": 105
+          },
+          {
+            "bytes": 1353697,
+            "cur_applicable": 1239389,
+            "name": "deflate1",
+            "rects": 1569,
+            "saved": 17706,
+            "side_bytes": 0,
+            "us": 38895,
+            "wins": 589
+          },
+          {
+            "bytes": 1138482,
+            "cur_applicable": 1239389,
+            "name": "deflate6",
+            "rects": 1569,
+            "saved": 101923,
+            "side_bytes": 0,
+            "us": 79539,
+            "wins": 1431
+          }
+        ],
+        "cur_bytes": 1239389,
+        "cur_decompress_us": 8822,
+        "ibc": [
+          23628,
+          833,
+          1512192,
+          53312,
+          17329,
+          652
+        ],
+        "oracle_saved": 123075,
+        "px": 3581754,
+        "rects": 1569,
+        "rep": [
+          {
+            "bytes": 1302965,
+            "cur_applicable": 1239389,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 1569,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 22890,
+            "wins": 0
+          },
+          {
+            "bytes": 1640018,
+            "cur_applicable": 1239389,
+            "name": "平面化 RGB",
+            "rects": 1569,
+            "saved": 23626,
+            "side_bytes": 0,
+            "us": 25477,
+            "wins": 84
+          },
+          {
+            "bytes": 1275329,
+            "cur_applicable": 1239389,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 1569,
+            "saved": 90943,
+            "side_bytes": 0,
+            "us": 19862,
+            "wins": 853
+          },
+          {
+            "bytes": 1810448,
+            "cur_applicable": 1239389,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 1569,
+            "saved": 15370,
+            "side_bytes": 0,
+            "us": 38741,
+            "wins": 71
+          },
+          {
+            "bytes": 1818792,
+            "cur_applicable": 1239389,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 1569,
+            "saved": 15881,
+            "side_bytes": 0,
+            "us": 38183,
+            "wins": 78
+          },
+          {
+            "bytes": 1759084,
+            "cur_applicable": 1239389,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 1569,
+            "saved": 15097,
+            "side_bytes": 0,
+            "us": 48279,
+            "wins": 74
+          },
+          {
+            "bytes": 706361,
+            "cur_applicable": 716303,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 1481,
+            "saved": 51643,
+            "side_bytes": 353672,
+            "us": 24248,
+            "wins": 803
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "com.android.settings/fling/20261212-164533"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1025,
+            860085,
+            80035
+          ],
+          [
+            20,
+            113716,
+            15709
+          ],
+          [
+            433,
+            193870,
+            2769
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 1167671,
+            "cur_applicable": 1167671,
+            "name": "zstd3 重压（对照）",
+            "rects": 1478,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 13712,
+            "wins": 0
+          },
+          {
+            "bytes": 1180589,
+            "cur_applicable": 1167671,
+            "name": "zstd1",
+            "rects": 1478,
+            "saved": 3854,
+            "side_bytes": 0,
+            "us": 15068,
+            "wins": 273
+          },
+          {
+            "bytes": 1123666,
+            "cur_applicable": 1167671,
+            "name": "zstd5",
+            "rects": 1478,
+            "saved": 44440,
+            "side_bytes": 0,
+            "us": 33704,
+            "wins": 1283
+          },
+          {
+            "bytes": 1101740,
+            "cur_applicable": 1167671,
+            "name": "zstd9",
+            "rects": 1478,
+            "saved": 65975,
+            "side_bytes": 0,
+            "us": 79568,
+            "wins": 1412
+          },
+          {
+            "bytes": 973908,
+            "cur_applicable": 1167671,
+            "name": "zstd19",
+            "rects": 1478,
+            "saved": 193778,
+            "side_bytes": 0,
+            "us": 1057217,
+            "wins": 1440
+          },
+          {
+            "bytes": 1492650,
+            "cur_applicable": 1167671,
+            "name": "LZ4 块",
+            "rects": 1478,
+            "saved": 325,
+            "side_bytes": 0,
+            "us": 8429,
+            "wins": 54
+          },
+          {
+            "bytes": 1259143,
+            "cur_applicable": 1167671,
+            "name": "deflate1",
+            "rects": 1478,
+            "saved": 24239,
+            "side_bytes": 0,
+            "us": 39435,
+            "wins": 671
+          },
+          {
+            "bytes": 1065320,
+            "cur_applicable": 1167671,
+            "name": "deflate6",
+            "rects": 1478,
+            "saved": 103747,
+            "side_bytes": 0,
+            "us": 72320,
+            "wins": 1325
+          }
+        ],
+        "cur_bytes": 1167671,
+        "cur_decompress_us": 8073,
+        "ibc": [
+          20963,
+          574,
+          1341632,
+          36736,
+          11352,
+          708
+        ],
+        "oracle_saved": 98513,
+        "px": 3171861,
+        "rects": 1478,
+        "rep": [
+          {
+            "bytes": 1215005,
+            "cur_applicable": 1167671,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 1478,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 21422,
+            "wins": 0
+          },
+          {
+            "bytes": 1570562,
+            "cur_applicable": 1167671,
+            "name": "平面化 RGB",
+            "rects": 1478,
+            "saved": 10281,
+            "side_bytes": 0,
+            "us": 23597,
+            "wins": 25
+          },
+          {
+            "bytes": 1228735,
+            "cur_applicable": 1167671,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 1478,
+            "saved": 57071,
+            "side_bytes": 0,
+            "us": 18781,
+            "wins": 725
+          },
+          {
+            "bytes": 1725809,
+            "cur_applicable": 1167671,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 1478,
+            "saved": 7236,
+            "side_bytes": 0,
+            "us": 34898,
+            "wins": 29
+          },
+          {
+            "bytes": 1742908,
+            "cur_applicable": 1167671,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 1478,
+            "saved": 7477,
+            "side_bytes": 0,
+            "us": 34427,
+            "wins": 29
+          },
+          {
+            "bytes": 1672270,
+            "cur_applicable": 1167671,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 1478,
+            "saved": 7222,
+            "side_bytes": 0,
+            "us": 43835,
+            "wins": 30
+          },
+          {
+            "bytes": 710805,
+            "cur_applicable": 721939,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 1415,
+            "saved": 57278,
+            "side_bytes": 361814,
+            "us": 24934,
+            "wins": 714
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "com.android.settings/wheel/20261212-164506"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1688,
+            2075246,
+            92133
+          ],
+          [
+            101,
+            431489,
+            6558
+          ],
+          [
+            279,
+            339197,
+            6849
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 2845932,
+            "cur_applicable": 2845932,
+            "name": "zstd3 重压（对照）",
+            "rects": 2068,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 29411,
+            "wins": 0
+          },
+          {
+            "bytes": 2912846,
+            "cur_applicable": 2845932,
+            "name": "zstd1",
+            "rects": 2068,
+            "saved": 2851,
+            "side_bytes": 0,
+            "us": 27002,
+            "wins": 277
+          },
+          {
+            "bytes": 2715290,
+            "cur_applicable": 2845932,
+            "name": "zstd5",
+            "rects": 2068,
+            "saved": 130909,
+            "side_bytes": 0,
+            "us": 70102,
+            "wins": 1651
+          },
+          {
+            "bytes": 2662179,
+            "cur_applicable": 2845932,
+            "name": "zstd9",
+            "rects": 2068,
+            "saved": 183849,
+            "side_bytes": 0,
+            "us": 242513,
+            "wins": 1670
+          },
+          {
+            "bytes": 2356939,
+            "cur_applicable": 2845932,
+            "name": "zstd19",
+            "rects": 2068,
+            "saved": 489131,
+            "side_bytes": 0,
+            "us": 3103050,
+            "wins": 1818
+          },
+          {
+            "bytes": 3689679,
+            "cur_applicable": 2845932,
+            "name": "LZ4 块",
+            "rects": 2068,
+            "saved": 2727,
+            "side_bytes": 0,
+            "us": 15441,
+            "wins": 408
+          },
+          {
+            "bytes": 3133661,
+            "cur_applicable": 2845932,
+            "name": "deflate1",
+            "rects": 2068,
+            "saved": 10804,
+            "side_bytes": 0,
+            "us": 56356,
+            "wins": 663
+          },
+          {
+            "bytes": 2568869,
+            "cur_applicable": 2845932,
+            "name": "deflate6",
+            "rects": 2068,
+            "saved": 283215,
+            "side_bytes": 0,
+            "us": 153018,
+            "wins": 1782
+          }
+        ],
+        "cur_bytes": 2845932,
+        "cur_decompress_us": 14584,
+        "ibc": [
+          60389,
+          17290,
+          3864896,
+          1106560,
+          428756,
+          185
+        ],
+        "oracle_saved": 105540,
+        "px": 7101937,
+        "rects": 2068,
+        "rep": [
+          {
+            "bytes": 3046104,
+            "cur_applicable": 2845932,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 2068,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 41432,
+            "wins": 0
+          },
+          {
+            "bytes": 3788145,
+            "cur_applicable": 2845932,
+            "name": "平面化 RGB",
+            "rects": 2068,
+            "saved": 5405,
+            "side_bytes": 0,
+            "us": 48721,
+            "wins": 155
+          },
+          {
+            "bytes": 3667143,
+            "cur_applicable": 2845932,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 2068,
+            "saved": 15662,
+            "side_bytes": 0,
+            "us": 40189,
+            "wins": 217
+          },
+          {
+            "bytes": 4050306,
+            "cur_applicable": 2845932,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 2068,
+            "saved": 8067,
+            "side_bytes": 0,
+            "us": 77073,
+            "wins": 211
+          },
+          {
+            "bytes": 3962055,
+            "cur_applicable": 2845932,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 2068,
+            "saved": 6338,
+            "side_bytes": 0,
+            "us": 76437,
+            "wins": 173
+          },
+          {
+            "bytes": 3940319,
+            "cur_applicable": 2845932,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 2068,
+            "saved": 12546,
+            "side_bytes": 0,
+            "us": 101590,
+            "wins": 215
+          },
+          {
+            "bytes": 734828,
+            "cur_applicable": 773555,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 1526,
+            "saved": 93575,
+            "side_bytes": 322205,
+            "us": 26685,
+            "wins": 824
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "de.szalkowski.activitylauncher/canvas/20261212-174111"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            948,
+            667843,
+            63294
+          ],
+          [
+            97,
+            352476,
+            5433
+          ],
+          [
+            157,
+            195309,
+            4203
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 1215628,
+            "cur_applicable": 1215628,
+            "name": "zstd3 重压（对照）",
+            "rects": 1202,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 13719,
+            "wins": 0
+          },
+          {
+            "bytes": 1227904,
+            "cur_applicable": 1215628,
+            "name": "zstd1",
+            "rects": 1202,
+            "saved": 1954,
+            "side_bytes": 0,
+            "us": 12576,
+            "wins": 225
+          },
+          {
+            "bytes": 1163877,
+            "cur_applicable": 1215628,
+            "name": "zstd5",
+            "rects": 1202,
+            "saved": 51968,
+            "side_bytes": 0,
+            "us": 31797,
+            "wins": 987
+          },
+          {
+            "bytes": 1143438,
+            "cur_applicable": 1215628,
+            "name": "zstd9",
+            "rects": 1202,
+            "saved": 72218,
+            "side_bytes": 0,
+            "us": 108325,
+            "wins": 1033
+          },
+          {
+            "bytes": 1036415,
+            "cur_applicable": 1215628,
+            "name": "zstd19",
+            "rects": 1202,
+            "saved": 179254,
+            "side_bytes": 0,
+            "us": 1638510,
+            "wins": 1051
+          },
+          {
+            "bytes": 1527040,
+            "cur_applicable": 1215628,
+            "name": "LZ4 块",
+            "rects": 1202,
+            "saved": 1403,
+            "side_bytes": 0,
+            "us": 7133,
+            "wins": 192
+          },
+          {
+            "bytes": 1293312,
+            "cur_applicable": 1215628,
+            "name": "deflate1",
+            "rects": 1202,
+            "saved": 13474,
+            "side_bytes": 0,
+            "us": 26875,
+            "wins": 645
+          },
+          {
+            "bytes": 1109598,
+            "cur_applicable": 1215628,
+            "name": "deflate6",
+            "rects": 1202,
+            "saved": 111335,
+            "side_bytes": 0,
+            "us": 67444,
+            "wins": 1087
+          }
+        ],
+        "cur_bytes": 1215628,
+        "cur_decompress_us": 7370,
+        "ibc": [
+          26750,
+          3466,
+          1712000,
+          221824,
+          81696,
+          111
+        ],
+        "oracle_saved": 72930,
+        "px": 3369700,
+        "rects": 1202,
+        "rep": [
+          {
+            "bytes": 1297986,
+            "cur_applicable": 1215628,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 1202,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 20408,
+            "wins": 0
+          },
+          {
+            "bytes": 1603670,
+            "cur_applicable": 1215628,
+            "name": "平面化 RGB",
+            "rects": 1202,
+            "saved": 5670,
+            "side_bytes": 0,
+            "us": 23660,
+            "wins": 68
+          },
+          {
+            "bytes": 1417220,
+            "cur_applicable": 1215628,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 1202,
+            "saved": 13741,
+            "side_bytes": 0,
+            "us": 18493,
+            "wins": 186
+          },
+          {
+            "bytes": 1740000,
+            "cur_applicable": 1215628,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 1202,
+            "saved": 3379,
+            "side_bytes": 0,
+            "us": 36581,
+            "wins": 48
+          },
+          {
+            "bytes": 1718047,
+            "cur_applicable": 1215628,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 1202,
+            "saved": 3973,
+            "side_bytes": 0,
+            "us": 35992,
+            "wins": 57
+          },
+          {
+            "bytes": 1700829,
+            "cur_applicable": 1215628,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 1202,
+            "saved": 3687,
+            "side_bytes": 0,
+            "us": 45650,
+            "wins": 54
+          },
+          {
+            "bytes": 431486,
+            "cur_applicable": 477356,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 980,
+            "saved": 61748,
+            "side_bytes": 181007,
+            "us": 17558,
+            "wins": 699
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "de.szalkowski.activitylauncher/drag3s/20261212-174042"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            2389,
+            2148833,
+            100819
+          ],
+          [
+            115,
+            436849,
+            7270
+          ],
+          [
+            510,
+            564988,
+            6296
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 3150670,
+            "cur_applicable": 3150670,
+            "name": "zstd3 重压（对照）",
+            "rects": 3014,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 34707,
+            "wins": 0
+          },
+          {
+            "bytes": 3215160,
+            "cur_applicable": 3150670,
+            "name": "zstd1",
+            "rects": 3014,
+            "saved": 4033,
+            "side_bytes": 0,
+            "us": 32741,
+            "wins": 460
+          },
+          {
+            "bytes": 3013056,
+            "cur_applicable": 3150670,
+            "name": "zstd5",
+            "rects": 3014,
+            "saved": 138077,
+            "side_bytes": 0,
+            "us": 81627,
+            "wins": 2336
+          },
+          {
+            "bytes": 2956763,
+            "cur_applicable": 3150670,
+            "name": "zstd9",
+            "rects": 3014,
+            "saved": 194019,
+            "side_bytes": 0,
+            "us": 259317,
+            "wins": 2390
+          },
+          {
+            "bytes": 2642677,
+            "cur_applicable": 3150670,
+            "name": "zstd19",
+            "rects": 3014,
+            "saved": 508174,
+            "side_bytes": 0,
+            "us": 3585358,
+            "wins": 2542
+          },
+          {
+            "bytes": 4019923,
+            "cur_applicable": 3150670,
+            "name": "LZ4 块",
+            "rects": 3014,
+            "saved": 4110,
+            "side_bytes": 0,
+            "us": 17477,
+            "wins": 639
+          },
+          {
+            "bytes": 3424173,
+            "cur_applicable": 3150670,
+            "name": "deflate1",
+            "rects": 3014,
+            "saved": 18433,
+            "side_bytes": 0,
+            "us": 70710,
+            "wins": 1228
+          },
+          {
+            "bytes": 2857176,
+            "cur_applicable": 3150670,
+            "name": "deflate6",
+            "rects": 3014,
+            "saved": 301290,
+            "side_bytes": 0,
+            "us": 173243,
+            "wins": 2550
+          }
+        ],
+        "cur_bytes": 3150670,
+        "cur_decompress_us": 17464,
+        "ibc": [
+          66866,
+          16796,
+          4279424,
+          1074944,
+          374686,
+          263
+        ],
+        "oracle_saved": 114385,
+        "px": 7880427,
+        "rects": 3014,
+        "rep": [
+          {
+            "bytes": 3474601,
+            "cur_applicable": 3150670,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 3014,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 51012,
+            "wins": 0
+          },
+          {
+            "bytes": 4352374,
+            "cur_applicable": 3150670,
+            "name": "平面化 RGB",
+            "rects": 3014,
+            "saved": 5456,
+            "side_bytes": 0,
+            "us": 59145,
+            "wins": 144
+          },
+          {
+            "bytes": 4152124,
+            "cur_applicable": 3150670,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 3014,
+            "saved": 15795,
+            "side_bytes": 0,
+            "us": 48744,
+            "wins": 369
+          },
+          {
+            "bytes": 4650918,
+            "cur_applicable": 3150670,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 3014,
+            "saved": 11548,
+            "side_bytes": 0,
+            "us": 90174,
+            "wins": 224
+          },
+          {
+            "bytes": 4571730,
+            "cur_applicable": 3150670,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 3014,
+            "saved": 6898,
+            "side_bytes": 0,
+            "us": 88688,
+            "wins": 170
+          },
+          {
+            "bytes": 4539662,
+            "cur_applicable": 3150670,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 3014,
+            "saved": 15437,
+            "side_bytes": 0,
+            "us": 116291,
+            "wins": 241
+          },
+          {
+            "bytes": 1032211,
+            "cur_applicable": 1012179,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 2406,
+            "saved": 99183,
+            "side_bytes": 479130,
+            "us": 37516,
+            "wins": 1269
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053"
+    },
+    {
+      "cands": {
+        "by_codec": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1198,
+            978100,
+            62646
+          ],
+          [
+            87,
+            306615,
+            6402
+          ],
+          [
+            284,
+            322540,
+            3520
+          ]
+        ],
+        "comp": [
+          {
+            "bytes": 1607255,
+            "cur_applicable": 1607255,
+            "name": "zstd3 重压（对照）",
+            "rects": 1569,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 18128,
+            "wins": 0
+          },
+          {
+            "bytes": 1630675,
+            "cur_applicable": 1607255,
+            "name": "zstd1",
+            "rects": 1569,
+            "saved": 2284,
+            "side_bytes": 0,
+            "us": 17605,
+            "wins": 225
+          },
+          {
+            "bytes": 1538552,
+            "cur_applicable": 1607255,
+            "name": "zstd5",
+            "rects": 1569,
+            "saved": 68928,
+            "side_bytes": 0,
+            "us": 43050,
+            "wins": 1220
+          },
+          {
+            "bytes": 1511608,
+            "cur_applicable": 1607255,
+            "name": "zstd9",
+            "rects": 1569,
+            "saved": 95700,
+            "side_bytes": 0,
+            "us": 136785,
+            "wins": 1236
+          },
+          {
+            "bytes": 1360004,
+            "cur_applicable": 1607255,
+            "name": "zstd19",
+            "rects": 1569,
+            "saved": 247366,
+            "side_bytes": 0,
+            "us": 2098340,
+            "wins": 1312
+          },
+          {
+            "bytes": 2038021,
+            "cur_applicable": 1607255,
+            "name": "LZ4 块",
+            "rects": 1569,
+            "saved": 2064,
+            "side_bytes": 0,
+            "us": 10474,
+            "wins": 342
+          },
+          {
+            "bytes": 1741508,
+            "cur_applicable": 1607255,
+            "name": "deflate1",
+            "rects": 1569,
+            "saved": 12149,
+            "side_bytes": 0,
+            "us": 37067,
+            "wins": 684
+          },
+          {
+            "bytes": 1467063,
+            "cur_applicable": 1607255,
+            "name": "deflate6",
+            "rects": 1569,
+            "saved": 145987,
+            "side_bytes": 0,
+            "us": 91703,
+            "wins": 1346
+          }
+        ],
+        "cur_bytes": 1607255,
+        "cur_decompress_us": 9768,
+        "ibc": [
+          35314,
+          7029,
+          2260096,
+          449856,
+          139921,
+          135
+        ],
+        "oracle_saved": 72568,
+        "px": 4419424,
+        "rects": 1569,
+        "rep": [
+          {
+            "bytes": 1747982,
+            "cur_applicable": 1607255,
+            "name": "plain RGB（zstd3 对照）",
+            "rects": 1569,
+            "saved": 0,
+            "side_bytes": 0,
+            "us": 28612,
+            "wins": 0
+          },
+          {
+            "bytes": 2221423,
+            "cur_applicable": 1607255,
+            "name": "平面化 RGB",
+            "rects": 1569,
+            "saved": 6350,
+            "side_bytes": 0,
+            "us": 32299,
+            "wins": 87
+          },
+          {
+            "bytes": 1996791,
+            "cur_applicable": 1607255,
+            "name": "YCoCg-R 平面（ACT）",
+            "rects": 1569,
+            "saved": 17239,
+            "side_bytes": 0,
+            "us": 25254,
+            "wins": 225
+          },
+          {
+            "bytes": 2395300,
+            "cur_applicable": 1607255,
+            "name": "水平差分 DPCM（BDPCM-h）",
+            "rects": 1569,
+            "saved": 3623,
+            "side_bytes": 0,
+            "us": 49143,
+            "wins": 73
+          },
+          {
+            "bytes": 2357943,
+            "cur_applicable": 1607255,
+            "name": "纵向差分 DPCM（BDPCM-v）",
+            "rects": 1569,
+            "saved": 4082,
+            "side_bytes": 0,
+            "us": 48255,
+            "wins": 70
+          },
+          {
+            "bytes": 2340115,
+            "cur_applicable": 1607255,
+            "name": "MED 预测（LOCO-I）",
+            "rects": 1569,
+            "saved": 4617,
+            "side_bytes": 0,
+            "us": 62139,
+            "wins": 88
+          },
+          {
+            "bytes": 513258,
+            "cur_applicable": 527483,
+            "name": "调色板 ≤256 色（位打包索引 + 色表）",
+            "rects": 1256,
+            "saved": 62747,
+            "side_bytes": 229502,
+            "us": 21118,
+            "wins": 687
+          }
+        ],
+        "skipped": 0
+      },
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026"
+    }
+  ]
+}

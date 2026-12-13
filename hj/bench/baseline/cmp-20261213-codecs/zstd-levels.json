@@ -1,0 +1,46 @@
+{
+ "Q0": {
+  "3": {
+   "bytes": 33255776,
+   "enc_s_serial": 5.9,
+   "enc_ms_per_frame": 1.11
+  },
+  "5": {
+   "bytes": 32306791,
+   "enc_s_serial": 6.68,
+   "enc_ms_per_frame": 1.257
+  },
+  "7": {
+   "bytes": 32031496,
+   "enc_s_serial": 7.11,
+   "enc_ms_per_frame": 1.338
+  },
+  "9": {
+   "bytes": 31887934,
+   "enc_s_serial": 8.37,
+   "enc_ms_per_frame": 1.575
+  },
+  "12": {
+   "bytes": 30950772,
+   "enc_s_serial": 13.38,
+   "enc_ms_per_frame": 2.518
+  }
+ },
+ "Q60": {
+  "3": {
+   "bytes": 27702918
+  },
+  "5": {
+   "bytes": 26954685
+  },
+  "7": {
+   "bytes": 26551377
+  },
+  "9": {
+   "bytes": 26449492
+  },
+  "12": {
+   "bytes": 25514648
+  }
+ }
+}

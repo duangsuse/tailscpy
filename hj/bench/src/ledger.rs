@@ -43,7 +43,7 @@ fn varint(b: &[u8], p: &mut usize) -> usize {
 }
 
 /// LIT 矩形（含守卫标志）：用于「回看重复」估计。
-struct Lit { rect: [usize; 4], bytes: u32, guard: bool, codec: usize }
+struct Lit { rect: [usize; 4], bytes: u32, guard: bool, codec: usize, pay: (usize, usize) }
 
 /// 逐操作解析操作流，把每个字节记到某个分项；返回 (分项, LIT 列表)。
 enum PoolOp { Retain(u64, usize, usize), Drop(u64) }
@@ -68,6 +68,7 @@ fn walk(ops: &[u8], guard_bytes: usize) -> ([u32; N], Vec<Lit>, Vec<PoolOp>) {
             hjvc::op::LIT => {
                 let v: Vec<usize> = (0..5).map(|_| varint(ops, &mut p)).collect();
                 let codec = ops[p] as usize; // 载荷首字节 = 编码器 id
+                let pay = (p + 1, v[4] - 1);
                 p += v[4];
                 let total = (p - s) as u32;
                 if guard {
@@ -77,7 +78,7 @@ fn walk(ops: &[u8], guard_bytes: usize) -> ([u32; N], Vec<Lit>, Vec<PoolOp>) {
                     c[C_LITH] += hdr;
                     c[C_Z + codec - 1] += total - hdr;
                 }
-                lits.push(Lit { rect: [v[0], v[1], v[2], v[3]], bytes: total, guard, codec });
+                lits.push(Lit { rect: [v[0], v[1], v[2], v[3]], bytes: total, guard, codec, pay });
             }
             t => panic!("ledger: 未知操作码 {t}"),
         }
@@ -133,6 +134,8 @@ pub struct Ledger {
     pub trial: Trial,
     pub settle_bytes: [u64; 2],
     pub fast: bool,
+    /// HJ_CANDS=1：候选表示 / 压缩器对照（见 cands.rs）
+    pub cands: Option<crate::cands::Cands>,
     /// 非守卫 LIT（含 JPEG 单列）按矩形内不同颜色数分桶：[≤2, ≤4, ≤16, ≤64, ≤256, >256, JPEG] × [矩形数, 字节, 像素]。
     pub colors: [[u64; 3]; 7],
     // 池镜像（只从操作流还原）：条带 id → 各行中间带哈希；行哈希引用计数；曾登记过的行哈希
@@ -148,7 +151,7 @@ const NCELL: usize = 8;
 impl Ledger {
     pub fn new(name: &str, w: usize, h: usize, fast: bool) -> Self {
         Ledger { name: name.to_string(), w, h, recs: Vec::new(), first: true, last_o: 0, last_epoch: None, last_dir: 0, seen: (0, 0), prev_px: Vec::new(),
-            rows_seen: HashSet::new(), cells_seen: HashSet::new(), dup: [[0.0; 9]; 7], trial: Trial::default(), settle_bytes: [0; 2], fast, colors: [[0; 3]; 7], strips: Default::default(), pool_rows: Default::default(), ever: HashSet::new(), pool_peak_bytes: 0, pool_peak_strips: 0 }
+            rows_seen: HashSet::new(), cells_seen: HashSet::new(), dup: [[0.0; 9]; 7], trial: Trial::default(), settle_bytes: [0; 2], fast, cands: std::env::var_os("HJ_CANDS").map(|_| crate::cands::Cands::new()), colors: [[0; 3]; 7], strips: Default::default(), pool_rows: Default::default(), ever: HashSet::new(), pool_peak_bytes: 0, pool_peak_strips: 0 }
     }
 
     fn mid(&self, r: usize) -> (usize, usize) {
@@ -162,6 +165,11 @@ impl Ledger {
         let st = &e.stat;
         let (mut cats, lits, pops) = walk(&e.ops, st.probe.guard_bytes as usize);
         cats[HDR] = 17;
+        if let Some(c) = self.cands.as_mut() {
+            for l in lits.iter().filter(|l| !l.guard && (1..=3).contains(&l.codec)) { c.rect(px, self.w, l.rect, l.codec, &e.ops[l.pay.0..l.pay.0 + l.pay.1]); }
+            let rs: Vec<([usize; 4], u32)> = lits.iter().filter(|l| !l.guard && (1..=3).contains(&l.codec)).map(|l| (l.rect, l.pay.1 as u32)).collect();
+            c.ibc_frame(px, &self.prev_px, self.w, self.h, &rs);
+        }
         let sum: u32 = cats.iter().sum();
         assert_eq!(sum as usize, msg_len, "字节账不平：帧 {i}");
         // 阶段
@@ -401,6 +409,15 @@ fn top_bytes(recs: &[(&str, &Rec)], k: usize) -> Value {
 }
 
 /// 写 ledger.{md,json}（确定性）。
+pub fn write_cands(dir: &str, ls: &[Ledger], total_bytes: u64) {
+    let mut all = crate::cands::Cands::new();
+    let mut per = Vec::new();
+    for l in ls { if let Some(c) = &l.cands { all.merge(c); per.push(json!({"scene": l.name, "cands": c.json()})); } }
+    if per.is_empty() { return; }
+    std::fs::write(format!("{dir}/cands.md"), all.md(total_bytes)).unwrap();
+    std::fs::write(format!("{dir}/cands.json"), serde_json::to_string_pretty(&json!({"all": all.json(), "scenes": per})).unwrap() + "\n").unwrap();
+}
+
 pub fn write_bytes(dir: &str, ls: &[Ledger], params: &str) {
     let all: Vec<(&str, &Rec)> = ls.iter().flat_map(|l| l.recs.iter().map(move |r| (l.name.as_str(), r))).collect();
     let rec_refs: Vec<&Rec> = all.iter().map(|x| x.1).collect();
