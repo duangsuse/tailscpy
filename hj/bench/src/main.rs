@@ -5,6 +5,7 @@
 //! 输出：`report.md` / `report.json`（**无墙钟**，同输入两次逐字节相同）+ `timing.json`（编码墙钟耗时，不参与确定性）。
 //! 退出码：有任何 0px 失败 → 1；`--twice` 且两次流哈希不同 → 2。
 
+mod ledger;
 mod trace;
 
 use std::collections::BTreeMap;
@@ -91,7 +92,7 @@ fn png(path: &str, w: usize, h: usize, rgb: &[u8]) {
     std::fs::write(path, o).unwrap();
 }
 
-fn repair(enc: &mut Encoder, dec: &mut Decoder, r: &mut Res, fid: &mut u32, exact: bool) {
+fn repair(enc: &mut Encoder, dec: &mut Decoder, r: &mut Res, fid: &mut u32, exact: bool, led: &mut Option<ledger::Ledger>, t: u32) {
     let input = if exact { hjvc::Input::Exact } else { hjvc::Input::Refine };
     if let Some(e) = enc.enc(input).0 {
         *fid += 1;
@@ -105,12 +106,13 @@ fn repair(enc: &mut Encoder, dec: &mut Decoder, r: &mut Res, fid: &mut u32, exac
         }
         r.lossy_bytes += e.stat.bytes[hjvc::layer::LOSSY as usize] as u64;
         fnv(&mut r.hash, &m);
+        if let Some(l) = led { l.repair(*fid as usize, t, &e, m.len(), exact); }
         if dec.dec(&e).is_err() || dec.hash() != e.hash { r.fails += 1; }
     }
     if exact && dec.fb() != enc.snapshot().px { r.fails += 1; }
 }
 
-fn run(tr: &Trace, clock: Option<u64>) -> Res {
+fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>) -> Res {
     let mut r = Res { name: tr.name.clone(), w: tr.w, h: tr.h, hash: 0xcbf29ce484222325, ..Default::default() };
     // 模拟支持全部字面量的查看端；不读取包名、不依赖会话层。
     let cfg = hjvc::Config { jpeg_ok: true, delta_lit: true, refine_q: 0, ..Default::default() };
@@ -140,17 +142,18 @@ fn run(tr: &Trace, clock: Option<u64>) -> Res {
         if let Some(last) = last_t {
             let elapsed = now.saturating_sub(last);
             if elapsed >= refine_ms && refine_ms < 1000 && enc.refine_due().is_some() {
-                repair(&mut enc, &mut dec, &mut r, &mut fid, false);
+                repair(&mut enc, &mut dec, &mut r, &mut fid, false, led, t);
             }
             if elapsed >= 1000 {
-                repair(&mut enc, &mut dec, &mut r, &mut fid, true);
+                repair(&mut enc, &mut dec, &mut r, &mut fid, true, led, t);
                 last_t = None;
             }
         }
         enc.set_hint(hjvc::Hint::TimeMs(now));
         i += 1;
+        let input = px.clone(); // 输入帧复制放在计时外（宿主是把槽里的帧所有权交给编码器）
         let t0 = Instant::now();
-        let (e, rec) = enc.enc(px.clone());
+        let (e, rec) = enc.enc(input);
         let dt = t0.elapsed();
         spare = rec.unwrap_or(spare);
         // 与 host 一致：第一条有内容的帧带 RESET；None 不消耗“首帧”
@@ -187,6 +190,7 @@ fn run(tr: &Trace, clock: Option<u64>) -> Res {
             r.resid_rows += e.stat.rows_resid as u64;
             r.reset_frames += (flags & msg::RESET != 0) as usize;
             fnv(&mut r.hash, &m);
+            if let Some(l) = led { l.frame(i as usize - 1, t, &e, m.len(), &px, dt.as_micros() as u32); }
             if std::env::var_os("HJ_DETAIL").is_some() {
                 let st = &e.stat;
                 eprintln!("#{:4} t={:6} {:6}B copy={} sh={} dirty={} resid={} pool={} lits={} fills={} bytes[hist,copy,fill,ui,img,pool]={:?}", i - 1, t, m.len(), st.copies, st.shift, st.rows_dirty, st.rows_resid, st.pool_rows, st.lits, st.fills, st.bytes);
@@ -261,9 +265,10 @@ fn run(tr: &Trace, clock: Option<u64>) -> Res {
         }
     }
     // 录制结束后模拟一次完整停稳，不能省略最终无损传输成本。
-    if last_t.is_some() {
-        if refine_ms < 1000 { repair(&mut enc, &mut dec, &mut r, &mut fid, false); }
-        repair(&mut enc, &mut dec, &mut r, &mut fid, true);
+    if let Some(t) = last_t {
+        let t = t as u32;
+        if refine_ms < 1000 { repair(&mut enc, &mut dec, &mut r, &mut fid, false, led, t); }
+        repair(&mut enc, &mut dec, &mut r, &mut fid, true, led, t);
     }
     let _ = spare;
     r
@@ -283,16 +288,21 @@ fn main() {
     let mut opt = |k: &str| a.iter().position(|s| s == k).map(|i| { let v = a.remove(i + 1); a.remove(i); v });
     let clock = match opt("--clock").as_deref() { None | Some("trace") => None, Some(v) => Some(v.parse::<u64>().expect("--clock trace|<ms>")) };
     let out = opt("--out");
+    let ledger_dir = opt("--ledger");
+    let ledger_fast = std::env::var_os("HJ_LEDGER_FAST").is_some(); // 只记字节与耗时，跳过重复内容 / 位移核验（它们的哈希集合会冲掉缓存、抬高编码耗时）
     let mut dirs = Vec::new();
     for p in &a { collect(std::path::Path::new(p), &mut dirs); }
     if dirs.is_empty() { eprintln!("用法: hj-bench [--clock trace|<ms>] [--twice] [--out 目录] <trace 目录…>"); std::process::exit(64); }
     let mut results = Vec::new();
     let mut nondet = 0;
     let mut timing = String::from("{\n");
+    let mut ledgers: Vec<ledger::Ledger> = Vec::new();
     for d in &dirs {
         let tr = Trace::load(d).unwrap_or_else(|e| panic!("{e}"));
-        let r = run(&tr, clock);
-        if twice && run(&tr, clock).hash != r.hash { nondet += 1; eprintln!("!! 非确定: {}", r.name); }
+        let mut led = ledger_dir.as_ref().map(|_| ledger::Ledger::new(&tr.name, tr.w, tr.h, ledger_fast));
+        let r = run(&tr, clock, &mut led);
+        if let Some(l) = led { ledgers.push(l); }
+        if twice && run(&tr, clock, &mut None).hash != r.hash { nondet += 1; eprintln!("!! 非确定: {}", r.name); }
         let mut t = r.enc_ms.clone();
         t.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let q = |f: f64| t.get(((t.len().max(1) - 1) as f64 * f) as usize).copied().unwrap_or(0.0);
@@ -342,6 +352,10 @@ fn main() {
         std::fs::write(format!("{o}/timing.md"), format!("编码耗时{tim}")).unwrap();
         std::fs::write(format!("{o}/report.json"), format!("[\n{}\n]\n", json.join(",\n"))).unwrap();
         std::fs::write(format!("{o}/timing.json"), timing).unwrap();
+    }
+    if let Some(d) = &ledger_dir {
+        ledger::write_bytes(d, &ledgers, &std::env::var("HJ_PARAMS").unwrap_or_default());
+        ledger::write_timing(d, &ledgers);
     }
     print!("{md}");
     if tot.fails > 0 { std::process::exit(1); }

@@ -47,3 +47,16 @@ trace 本身不入库（~40 MB）：路径 `~/corpus/trace/motorola-motorola-raz
 ```sh
 bench/device.py --port 8765 --out bench/baseline/<名>.txt     # 默认 wheel×5 scroll×5 drag3s×5，设备上不要有别的负载
 ```
+
+## cmp 基线工具（goal-cmp 第一轮）
+
+```sh
+# 字节账（确定性）+ 耗时账：逐帧断言 Σ分项 == 帧长；HJ_LEDGER_FAST=1 只记字节与耗时（耗时轮次用它，并固定单核）
+HJ_PARAMS="lossy_q=60,refine_q=0" hj-bench --twice --out OUT --ledger OUT ~/corpus/trace
+# 真机（隔离实例 8201，页面 ?trace=1）：采集 → 分析（按 fid 对齐，跨端只比间隔）
+MM2_PORT=8201 MM2DIR=/data/local/tmp/mm2-test ./dev.sh up
+python3 bench/cmp_dev_run.py DIR com.android.settings:drag3s:1 …  &&  python3 bench/cmp_dev.py DIR
+```
+
+报告与口径见 `baseline/cmp-20261213-baseline/README.md`。`/frames` 追加的列见 `doc/PROTOCOL.md`。
+

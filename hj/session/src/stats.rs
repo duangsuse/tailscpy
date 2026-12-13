@@ -34,6 +34,10 @@ pub struct FrameRec {
     pub acq_us: u32,
     pub copy_us: u32,
     pub queue_us: u32,
+    /// cmp 基线：Kotlin 采集序号（相邻两帧序号差 − 1 = 中间被槽覆盖、没编码的采集帧数）/ ImageReader 回调时刻 / 开始编码时刻（B 的 Marks 时钟，µs；非抓屏帧为 0）。
+    pub seq: u64,
+    pub cb_us: u64,
+    pub enc_start_us: u64,
     /// 这一帧是某次输入之后的第一个新帧时才有。
     pub chain: Option<Chain>,
     pub st: FrameStat,
@@ -126,10 +130,10 @@ impl Stats {
             .iter()
             .map(|f| {
                 let s = &f.st;
-                format!("[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]", f.fid, f.t_us, f.bytes, f.enc_us, s.copies, s.shift, s.lits, s.lit_px, s.fills, s.frame_ref as u8, s.rows_dirty, s.rows_resid, s.bytes[0], s.bytes[1], s.bytes[2], s.bytes[3], s.bytes[4], s.bytes[5], s.pool_rows, s.canvas_rows, s.shifts, s.cv_none, s.cv_diff, s.cv_short, s.lit_edge_px, s.lit_edge_bytes, s.edge_copy_rows)
+                format!("[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]", f.fid, f.t_us, f.bytes, f.enc_us, s.copies, s.shift, s.lits, s.lit_px, s.fills, s.frame_ref as u8, s.rows_dirty, s.rows_resid, s.bytes[0], s.bytes[1], s.bytes[2], s.bytes[3], s.bytes[4], s.bytes[5], s.pool_rows, s.canvas_rows, s.shifts, s.cv_none, s.cv_diff, s.cv_short, s.lit_edge_px, s.lit_edge_bytes, s.edge_copy_rows, f.seq, f.cb_us, f.enc_start_us, f.send_us, f.cap_to_sent_us, f.acq_us, f.copy_us, f.queue_us, s.us_diff, s.us_motion, s.us_find, s.probe.us_pool, s.probe.us_edge, s.probe.us_block, s.us_resid, s.probe.us_rects, s.probe.us_lossy, s.probe.us_zstd, s.probe.us_jpeg, s.probe.us_retain, s.us_mirror, s.us_guard, s.probe.cell_tables, s.probe.guard_bytes, s.probe.us_apply)
             })
             .collect();
-        format!("{{\"cols\":[\"fid\",\"t_us\",\"bytes\",\"enc_us\",\"copies\",\"shift\",\"lits\",\"lit_px\",\"fills\",\"ref\",\"rows_dirty\",\"rows_resid\",\"b_hist\",\"b_copy\",\"b_fill\",\"b_lit_ui\",\"b_lit_img\",\"b_pool\",\"pool_rows\",\"canvas_rows\",\"shifts\",\"cv_none\",\"cv_diff\",\"cv_short\",\"lit_edge_px\",\"lit_edge_bytes\",\"edge_copy_rows\"],\"rows\":[{}]}}", rows.join(","))
+        format!("{{\"cols\":[\"fid\",\"t_us\",\"bytes\",\"enc_us\",\"copies\",\"shift\",\"lits\",\"lit_px\",\"fills\",\"ref\",\"rows_dirty\",\"rows_resid\",\"b_hist\",\"b_copy\",\"b_fill\",\"b_lit_ui\",\"b_lit_img\",\"b_pool\",\"pool_rows\",\"canvas_rows\",\"shifts\",\"cv_none\",\"cv_diff\",\"cv_short\",\"lit_edge_px\",\"lit_edge_bytes\",\"edge_copy_rows\",\"seq\",\"cb_us\",\"enc_start_us\",\"send_us\",\"cap_to_sent_us\",\"acq_us\",\"copy_us\",\"queue_us\",\"us_diff\",\"us_motion\",\"us_find\",\"us_pool\",\"us_edge\",\"us_block\",\"us_resid\",\"us_rects\",\"us_lossy\",\"us_zstd\",\"us_jpeg\",\"us_retain\",\"us_mirror\",\"us_guard\",\"cell_tables\",\"guard_bytes\",\"us_apply\"],\"rows\":[{}]}}", rows.join(","))
     }
 
     pub fn json(&self) -> String {

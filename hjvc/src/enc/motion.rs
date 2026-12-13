@@ -234,7 +234,7 @@ pub(super) fn find_motion(hp: &[u64], hc: &[u64], cur: &[u32], w: usize, h: usiz
 /// `min_votes` 的含义不变）；认下位移后每个列格各自找连续匹配的行段（该格本身变了的行数 ≥ 8、段长 ≥ `min_seg`），
 /// 相邻列格行段完全相同的并成一个宽 COPY。认下的 (行, 格) 不参加下一轮。猜错只是不命中：矩形仍按像素验证（见 encode 里的残差）。
 #[allow(clippy::too_many_arguments)]
-pub(super) fn find_motion_cells(rp: &[u64], rc: &[u64], hp: &[u64], hc: &[u64], bounds: &[usize], prev: &[u32], cur: &[u32], w: usize, h: usize, dirty: &[bool], rounds: usize, min_votes: u32, min_seg: usize, approx_milli: u32, cell_vote: bool) -> Vec<(i32, Copy)> {
+pub(super) fn find_motion_cells(rp: &[u64], rc: &[u64], hp: &[u64], hc: &[u64], bounds: &[usize], prev: &[u32], cur: &[u32], w: usize, h: usize, dirty: &[bool], rounds: usize, min_votes: u32, min_seg: usize, approx_milli: u32, cell_vote: bool, tables: &mut u32) -> Vec<(i32, Copy)> {
     const WAYS: usize = 6;
     let nc = bounds.len() - 1;
     let (blo, bhi) = band(w);
@@ -271,6 +271,7 @@ pub(super) fn find_motion_cells(rp: &[u64], rc: &[u64], hp: &[u64], hc: &[u64], 
         if best.is_none_or(|(_, v)| v < min_votes) && cell_vote && dirty.iter().filter(|&&d| d).count() >= min_votes as usize {
             // 逐格投票（懒建索引）：每行每个非平凡格在上一帧找同哈希的格，行对每个候选位移最多投一票
             if where_.is_empty() {
+                *tables += 1;
                 where_ = (0..nc).map(|_| HashMap::with_capacity(h)).collect();
                 for r in 0..h {
                     for c in 0..nc {

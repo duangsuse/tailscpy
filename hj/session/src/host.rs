@@ -424,6 +424,8 @@ struct Pump<'a> {
     /// 正在编码的这帧的 Kotlin→Rust 打点与编码开始时刻（非抓屏帧：全 0）。
     fm: FrameMarks,
     enc_start: u64,
+    /// cmp 基线：这一帧的 Kotlin 采集序号。
+    seq: u64,
 }
 
 impl Pump<'_> {
@@ -478,6 +480,9 @@ impl Pump<'_> {
             acq_us: d(fm.sub, fm.cb),
             copy_us: d(fm.done, fm.sub),
             queue_us,
+            seq: self.seq,
+            cb_us: fm.cb,
+            enc_start_us: self.enc_start,
             chain,
             st,
         });
@@ -540,7 +545,7 @@ impl Host {
             xform, delta_lit: delta, jpeg_ok: jpeg, refine_q: 0, ..Default::default() };
         let enc = Encoder::new(s.w, s.h, cfg);
         let interval = Duration::from_micros(1_000_000 / s.fps as u64);
-        let mut p = Pump { host: srv, conn, s, enc, fid: 0, changed: None, next_at: Instant::now(), fm: FrameMarks::default(), enc_start: 0 };
+        let mut p = Pump { host: srv, conn, s, enc, fid: 0, changed: None, next_at: Instant::now(), fm: FrameMarks::default(), enc_start: 0, seq: 0 };
         if let Some((d, sc)) = srv.rec_pending.lock().unwrap().take() {
             match srv.start_rec(d, &sc, s.w, s.h, &s.pkg) {
                 Ok(()) => eprintln!("[hj] 开始录制语料"),
@@ -615,6 +620,7 @@ impl Host {
             let t_enc = Instant::now();
             p.next_at = (p.next_at + interval).max(t_enc + interval / 2);
             (p.fm, p.enc_start) = (fm, srv.marks.now());
+            p.seq = seq;
             p.enc.set_hint(hjvc::Hint::TimeMs(at.duration_since(t_base).as_millis() as u64));
             let (e, rec) = p.enc.enc(std::mem::take(&mut spare));
             spare = rec.unwrap_or_default();

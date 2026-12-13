@@ -147,6 +147,41 @@ pub struct FrameStat {
     pub lit_edge_bytes: u32,
     /// 各层写出的操作流字节数，下标 = `layer::*`（0 是 FRAME_REF）。
     pub bytes: [u32; layer::N],
+    /// 离线归因计数（cmp 基线）：只读，不参与任何决策、不进码流。
+    pub probe: Probe,
+}
+
+/// 编码内部细分耗时（µs）与试压计数。`us_find/us_apply/us_pool/us_edge/us_block ⊂ us_motion`；
+/// `us_rects/us_lossy/us_zstd/us_retain ⊂ us_resid`，`us_jpeg ⊂ us_lossy`；`us_tb`、`us_dl` ⊂ `us_zstd`（试压的额外部分，单列，不要再加进 `us_zstd`）。
+#[derive(Default, Clone, Debug)]
+pub struct Probe {
+    pub guard_bytes: u32,
+    pub us_pool: u32,
+    pub us_edge: u32,
+    pub us_block: u32,
+    /// 认下位移之后：搬运映射、部分搬运行、重算脏行、写 COPY（`find` 之后到池查找之前）。
+    pub us_apply: u32,
+    /// 残差主路径「字面量编码」总耗时（含 xform 变换、DELTA 扫描、全部 zstd 压缩与试压）/ zstd 压缩次数。
+    pub us_zstd: u32,
+    pub zstd_n: u32,
+    pub us_jpeg: u32,
+    /// 残差内部：`rects` + 纯色行拆分 / 照片区分类（含 JPEG）/ 池登记（RETAIN/DROP）。
+    pub us_rects: u32,
+    pub us_lossy: u32,
+    pub us_retain: u32,
+    /// 逐格索引（贵）建了几次：整行票数不够才建。
+    pub cell_tables: u32,
+    /// 「像图片」矩形 xform / 普通 zstd 两种都压：次数、普通胜出次数、相对只用 xform 省的字节、普通那一遍的耗时。
+    pub tb_n: u32,
+    pub tb_plain_wins: u32,
+    pub tb_saved: u32,
+    pub us_tb: u32,
+    /// DELTA：面积 ≥ 64 的字面量里零差分过半而真去压的次数 / 胜出次数 / 省的字节 / 扫描+压缩耗时；扫描了但零差分不足半数没压的次数。
+    pub dl_n: u32,
+    pub dl_wins: u32,
+    pub dl_saved: u32,
+    pub us_dl: u32,
+    pub dl_skip: u32,
 }
 
 pub struct Encoded {
@@ -423,11 +458,12 @@ impl Encoder {
         if cfg.motion && nd >= 48 {
             let t_find = std::time::Instant::now();
             let found = if cfg.cell_copy {
-                find_motion_cells(&prev_e.rows, &cur_rows, &prev_e.cells, &cur_cells, bounds, prev, &cur, w, h, &dirty, cfg.shift_rounds, cfg.min_votes, cfg.cell_min_seg, cfg.approx_milli, cfg.cell_vote && *moving)
+                find_motion_cells(&prev_e.rows, &cur_rows, &prev_e.cells, &cur_cells, bounds, prev, &cur, w, h, &dirty, cfg.shift_rounds, cfg.min_votes, cfg.cell_min_seg, cfg.approx_milli, cfg.cell_vote && *moving, &mut stat.probe.cell_tables)
             } else {
                 find_motion(&prev_e.rows, &cur_rows, &cur, w, h, &dirty, cfg.shift_rounds, cfg.min_votes, cfg.min_seg)
             };
             stat.us_find = t_find.elapsed().as_micros() as u32;
+            let t_apply = std::time::Instant::now();
             if !found.is_empty() {
                 let mut m = src.clone();
                 // 每行被搬了哪些列格、从哪一行搬：整行都从同一个源行搬 → 只记 src 映射（不物化）；
@@ -522,11 +558,13 @@ impl Encoder {
                     canvas.band = (lo, hi);
                 }
             }
+            stat.probe.us_apply = t_apply.elapsed().as_micros() as u32;
         }
 
         // 2b. 精灵池：残差行里能在池里找到的整行段，整段贴回（滚出去又滚回来的内容）。
         // 先按画布坐标（滚动中，露出的行落在哪个内容坐标是已知的，几行也能命中），再对剩下的脏行做行哈希投票
         let mut from_pool: Vec<Option<(u64, u32)>> = Vec::new();
+        let t_pool = std::time::Instant::now();
         if cfg.pool_bytes > 0 && !pool.strips.is_empty() {
             if let (true, Some((_, lo, hi))) = (cfg.canvas, primary) {
                 let segs = canvas_match(canvas, pool, &cur_rows, &dirty, lo, hi, cfg.canvas_min_rows, &mut stat);
@@ -537,8 +575,10 @@ impl Encoder {
                 emit_segs(&segs, pool, &mut ops, own, &mut dirty, &mut from_pool, &cur, w, h, &mut stat);
             }
         }
+        stat.probe.us_pool = t_pool.elapsed().as_micros() as u32;
         // 2c. 边缘带（滚动条滑块等）自己的竖直平移：滑块不跟内容走，行 COPY 之后它还是旧位置
         let mut patch = Patch::default();
+        let t_edge = std::time::Instant::now();
         if cfg.edge_copy {
             let base = Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w };
             let (cps, p) = edge_moves(&base, prev, &cur, w, h, &mut dirty);
@@ -556,7 +596,9 @@ impl Encoder {
             stat.bytes[layer::COPY as usize] += (ops.len() - before) as u32;
             patch = p;
         }
+        stat.probe.us_edge = t_edge.elapsed().as_micros() as u32;
         // 2d. 残差矩形的横向整体平移（跑马灯）：找 dx 让矩形里一段列 == 上一帧的列 - dx，用小矩形 COPY 搬
+        let t_block = std::time::Instant::now();
         if cfg.block_copy {
             let base = Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w };
             let rl = rects(&base, &cur, w, h, &dirty);
@@ -587,16 +629,20 @@ impl Encoder {
                 patch = merged;
             }
         }
+        stat.probe.us_block = t_block.elapsed().as_micros() as u32;
         stat.us_motion = t_motion.elapsed().as_micros() as u32;
         let t_resid = std::time::Instant::now();
 
 
         // 3. 残差：脏矩形 → FILL / LIT(zstd)
+        let t_rects = std::time::Instant::now();
         let rect_list = rects(&Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w }, &cur, w, h, &dirty);
         // 滚动条滑块之类：矩形里每一行都是单一颜色、颜色只变几次，拆成几条纯色矩形（FILL 十几字节，比 zstd 字面量省）
         let rect_list: Vec<[usize; 4]> = rect_list.into_iter().flat_map(|r| split_uniform_rows(&cur, w, r)).collect();
         let lit_base = Base { patch: &patch, cpatch: &cpatch, prev, src: &src, pool: &pool.strips, from_pool: &from_pool, w };
+        stat.probe.us_rects = t_rects.elapsed().as_micros() as u32;
         // S2：照片区切出来发 JPEG，剩下的照旧
+        let t_lossy = std::time::Instant::now();
         let rect_list = if lossy_q > 0 {
             let mut bl = crate::lossy::Blocks::new(&cur, w, h);
             let mut out = Vec::new();
@@ -604,7 +650,9 @@ impl Encoder {
                 let ph = crate::lossy::photo_rects(&mut bl, r, cfg.lossy_min_blk);
                 for p in &ph {
                     let before = ops.len();
+                    let t_j = std::time::Instant::now();
                     lit_jpeg(&mut ops, rgb, &cur, w, *p, lossy_q);
+                    stat.probe.us_jpeg += t_j.elapsed().as_micros() as u32;
                     frame_jpeg.extend_from_slice(&ops[before..]);
                     stat.bytes[layer::LOSSY as usize] += (ops.len() - before) as u32;
                     stat.lossy_px += (p[2] * p[3]) as u64;
@@ -623,6 +671,7 @@ impl Encoder {
         } else {
             rect_list
         };
+        stat.probe.us_lossy = t_lossy.elapsed().as_micros() as u32;
         for [x, y, rw, rh] in rect_list {
             let first = cur[y * w + x];
             let solid = (y..y + rh).all(|r| cur[r * w + x..][..rw].iter().all(|&p| p == first));
@@ -644,14 +693,27 @@ impl Encoder {
                     }
                 }
                 // 图片类矩形用可逆变换（通道去相关 + 行差分）：照片省三成，文字类反而变大，所以只在这里用
+                let pr = &mut stat.probe;
+                let t_z = std::time::Instant::now();
+                let mut z_calls = 1u32;
                 let (codec_id, z): (u8, Vec<u8>) = if kind == layer::LIT_IMG && cfg.xform {
                     scratch.resize(rw * rh * 3, 0);
                     crate::xform::forward(rgb.as_slice(), &mut *scratch, rw, rh);
                     let zx = zs.compress(&*scratch).expect("zstd 压缩");
                     if cfg.lit_try_both {
                         // 「像图片」只是颜色数的启发式（渐变底上的抗锯齿文字也会中）：两种都压，取小的
+                        let t_tb = std::time::Instant::now();
                         let zp = zs.compress(&*rgb).expect("zstd 压缩");
-                        if zp.len() < zx.len() { (op::LIT_ZSTD, zp) } else { (op::LIT_ZSTD_XFORM, zx) }
+                        pr.us_tb += t_tb.elapsed().as_micros() as u32;
+                        pr.tb_n += 1;
+                        z_calls += 1;
+                        if zp.len() < zx.len() {
+                            pr.tb_plain_wins += 1;
+                            pr.tb_saved += (zx.len() - zp.len()) as u32;
+                            (op::LIT_ZSTD, zp)
+                        } else {
+                            (op::LIT_ZSTD_XFORM, zx)
+                        }
                     } else {
                         (op::LIT_ZSTD_XFORM, zx)
                     }
@@ -659,6 +721,7 @@ impl Encoder {
                     (op::LIT_ZSTD, zs.compress(&*rgb).expect("zstd 压缩"))
                 };
                 let (codec_id, z) = if cfg.delta_lit && rw * rh >= 64 {
+                    let t_dl = std::time::Instant::now();
                     scratch.resize(rw * rh * 3, 0);
                     let mut zeros = 0usize;
                     for r in 0..rh {
@@ -673,15 +736,29 @@ impl Encoder {
                         }
                     }
                     // 一半以上是 0 才值得试
-                    if zeros * 2 >= rw * rh * 3 {
+                    let out = if zeros * 2 >= rw * rh * 3 {
                         let zd = zs.compress(&*scratch).expect("zstd 压缩");
-                        if zd.len() < z.len() { (op::LIT_ZSTD_DELTA, zd) } else { (codec_id, z) }
+                        pr.dl_n += 1;
+                        z_calls += 1;
+                        if zd.len() < z.len() {
+                            pr.dl_wins += 1;
+                            pr.dl_saved += (z.len() - zd.len()) as u32;
+                            (op::LIT_ZSTD_DELTA, zd)
+                        } else {
+                            (codec_id, z)
+                        }
                     } else {
+                        pr.dl_skip += 1;
                         (codec_id, z)
-                    }
+                    };
+                    pr.us_dl += t_dl.elapsed().as_micros() as u32;
+                    out
                 } else {
                     (codec_id, z)
                 };
+                pr.zstd_n += z_calls;
+                // us_zstd = 本矩形压缩段总耗时（含 delta 扫描与 xform 变换，是「字面量编码」整体）
+                pr.us_zstd += t_z.elapsed().as_micros() as u32;
                 ops.push(op::LIT);
                 for v in [x, y, rw, rh, z.len() + 1] {
                     put_varint(&mut ops, v as u32);
@@ -714,6 +791,7 @@ impl Encoder {
         // ① 滚动：画布开着就把滚动区域里「内容坐标上还没有」的行登记（一帧只有露出/滚出的那几十行）；老办法是一次新的滚动开始时（距上一个滚动帧够久）登记整屏；
         // ② 整页被换掉时（≥ 一半的行变了、不是滚动、上一页已稳定显示一阵）——返回/再进入这一页时整屏命中。
         // 「整页」变化按中间带的行数算：右边缘滚动条淡入淡出、边缘光效会让大半屏的行「变」，但页面没换
+        let t_retain = std::time::Instant::now();
         let page_rows = cur_rows.iter().zip(&prev_e.rows).filter(|(a, b)| a != b).count();
         let pool_on = cfg.pool_bytes > 0;
         let mut want = false;
@@ -747,6 +825,7 @@ impl Encoder {
         if want && pool_on {
             retain_rows(pool, prev_e, 0, h, &mut ops, &mut stat, cfg.pool_bytes, w, true);
         }
+        stat.probe.us_retain = t_retain.elapsed().as_micros() as u32;
         stat.us_resid = t_resid.elapsed().as_micros() as u32;
         *moving = stat.copies > 0;
         let big = stat.copies > 0 || page_rows * 2 >= h;

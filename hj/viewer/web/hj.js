@@ -50,6 +50,9 @@ class App {
     // frames / bytes 只增不清；win 每秒存一份累计快照，速率取最近 3 s 的滑动平均（补发等突发不会冲高数字，停手后 3 s 内归零）
     this.hud = { frames: 0, bytes: 0, win: [{ t: performance.now(), frames: 0, bytes: 0 }] };
     this.rx = { bytes: 0, frames: 0 };
+    // cmp 基线：?trace=1 才开（默认 null，零开销）。逐帧记 收到（事件时间）/ 处理开始 / wasm 解码完 / 提交到 canvas，预测画面、输入和 rAF 另记。
+    this.trace = this.params.get('trace') === '1' ? { rx: [], pred: [], in: [], raf: [], cur: null } : null;
+    if (this.trace) { const lp = (t) => { this.trace.raf.push(t); requestAnimationFrame(lp); }; requestAnimationFrame(lp); }
     this.frameWaiters = [];
     this.flashes = [];
     this.flashRaf = 0;
@@ -229,7 +232,9 @@ class App {
   onMessage(ev) {
     const t0 = performance.now();
     const u8 = new Uint8Array(ev.data);
-    this.afterFrame(this.withBytes(u8, (p, n) => this.x.hj_on_message(p, n)), t0, u8.length);
+    const fl = this.withBytes(u8, (p, n) => this.x.hj_on_message(p, n));
+    if (this.trace && (fl & FLAGS.FRAME)) this.trace.cur = { ev: ev.timeStamp, t0, dec: performance.now(), fid: (u8[1] | u8[2] << 8 | u8[3] << 16 | u8[4] << 24) >>> 0, bytes: u8.length, o: this.x.hj_pred_origin() };
+    this.afterFrame(fl, t0, u8.length);
   }
 
   // 两种传输共用：WS 的二进制帧 / QUIC 的一条消息
@@ -237,6 +242,7 @@ class App {
     this.rx.bytes += nbytes;
     if (fl & FLAGS.FRAME) {
       this.paint();
+      if (this.trace && this.trace.cur) { const c = this.trace.cur; c.paint = performance.now(); c.direct = this.predRaf ? 0 : 1; this.trace.rx.push(c); this.trace.cur = null; }
       this.rx.frames++;
       const us = Math.round((performance.now() - t0) * 1000);
       this.x.hj_shown(Math.round(performance.now()) >>> 0, us);
@@ -335,6 +341,7 @@ class App {
       this.predStats.errSum = (this.predStats.errSum || 0) + e;
       this.predStats.errMax = Math.max(this.predStats.errMax || 0, e);
     }
+    if (this.trace) this.trace.pred.push([t0, this.x.hj_pred_d(), o, p ? 1 : 0]);
     this.predStats.frames += p ? 1 : 0;
     this.predStats.maxMs = Math.max(this.predStats.maxMs, ms);
     this.predStats.sumMs += ms;
@@ -466,6 +473,7 @@ class App {
   }
 
   touch(phase, id, x, y, p, t) {
+    if (this.trace) this.trace.in.push([performance.now(), phase, y]);
     this.x.hj_touch(phase, id, x, y, Math.round(p * 255) || 255, Math.round(t) >>> 0);
   }
 

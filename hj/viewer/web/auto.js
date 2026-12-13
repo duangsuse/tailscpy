@@ -76,7 +76,7 @@ export const installAuto = (app) => {
         await rec(`back-${i + 1}`, back);
       }
     } else if (kind === 'wheel' || kind === 'canvas') {
-      const wh = (dy) => { app.x.hj_wheel(app.W / 2, app.H * 0.7, 0, dy, Math.round(performance.now()) >>> 0); app.x.hj_input_flush(); app.drain(); if (app.cli.predict) app.predStart(); };
+      const wh = (dy) => { if (app.trace) app.trace.in.push([performance.now(), 9, dy]); app.x.hj_wheel(app.W / 2, app.H * 0.7, 0, dy, Math.round(performance.now()) >>> 0); app.x.hj_input_flush(); app.drain(); if (app.cli.predict) app.predStart(); };
       const burst = (dy) => async () => { for (let i = 0; i < 30; i++) { wh(dy); await sleep(16); } };
       if (kind === 'wheel') {
         for (let k = 0; k < 3; k++) steps.push(await app.step(`wheel-down-${k}`, async () => { for (let i = 0; i < 30; i++) { wh(-50); await sleep(16); } }, 3000));
@@ -222,7 +222,7 @@ export const installAuto = (app) => {
       const sel = document.getElementById('app');
       const fromApp = app.curApp;
       const other = Array.from(sel.options).map((o) => o.value).find((v) => v && v !== fromApp);
-      if (other) {
+      if (other && app.params.get('trace') !== '1') {   // cmp 基线（?trace=1）：不换 App，免得新会话清掉 /stats 与 /frames
         sel.value = other;
         sel.dispatchEvent(new Event('change'));
         await sleep(1800);
@@ -236,6 +236,7 @@ export const installAuto = (app) => {
 
     rep.appSwitch = appSwitch;
     rep.pred = app.predStats || null;
+    rep.trace = app.trace ? { rx: app.trace.rx, pred: app.trace.pred, in: app.trace.in, raf: app.trace.raf, origin_ms: performance.timeOrigin } : null;
     rep.transport = app.transport || '';
     await fetch('/report', { method: 'POST', body: JSON.stringify(rep) });
     document.title = 'DONE';

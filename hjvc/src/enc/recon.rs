@@ -45,6 +45,7 @@ impl Encoder {
                 m.patch_top(&ops).expect("镜像补丁失败");
                 e.stat.guard_px += fix.iter().map(|r| (r[2] * r[3]) as u64).sum::<u64>();
                 e.stat.bytes[layer::LIT_UI as usize] += ops.len() as u32;
+                e.stat.probe.guard_bytes = ops.len() as u32;
                 e.ops.extend_from_slice(&ops);
                 if std::env::var_os("HJ_GUARD_DBG").is_some() {
                     let again = crate::lossy::guard_rects(m.fb(), cur, w, h, &mut bl, 0..h);

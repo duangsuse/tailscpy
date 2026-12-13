@@ -1,0 +1,3771 @@
+{
+  "dup_lit_bytes": {
+    "back": {
+      "cells_seen": 1870089.0,
+      "clean_in_rect": 30708.0,
+      "edge_band_rect": 64305.0,
+      "lit_bytes": 7007779.0,
+      "new": 4672652.0,
+      "older_evicted": 37885.0,
+      "older_in_pool": 128608.0,
+      "older_never_retained": 37693.0,
+      "row_in_prev_elsewhere": 23165.0,
+      "solid_rows": 142672.0
+    },
+    "first": {
+      "cells_seen": 0.0,
+      "clean_in_rect": 0.0,
+      "edge_band_rect": 0.0,
+      "lit_bytes": 504848.0,
+      "new": 224486.0,
+      "older_evicted": 0.0,
+      "older_in_pool": 0.0,
+      "older_never_retained": 0.0,
+      "row_in_prev_elsewhere": 0.0,
+      "solid_rows": 280362.0
+    },
+    "fwd": {
+      "cells_seen": 839300.0,
+      "clean_in_rect": 11761.0,
+      "edge_band_rect": 78095.0,
+      "lit_bytes": 10154090.0,
+      "new": 8430550.0,
+      "older_evicted": 0.0,
+      "older_in_pool": 42229.0,
+      "older_never_retained": 14058.0,
+      "row_in_prev_elsewhere": 101279.0,
+      "solid_rows": 636817.0
+    },
+    "other": {
+      "cells_seen": 0.0,
+      "clean_in_rect": 88.0,
+      "edge_band_rect": 22102.0,
+      "lit_bytes": 3757365.0,
+      "new": 3705943.0,
+      "older_evicted": 0.0,
+      "older_in_pool": 7.0,
+      "older_never_retained": 0.0,
+      "row_in_prev_elsewhere": 0.0,
+      "solid_rows": 29226.0
+    },
+    "page": {
+      "cells_seen": 41381.0,
+      "clean_in_rect": 2103.0,
+      "edge_band_rect": 1813.0,
+      "lit_bytes": 1941817.0,
+      "new": 1509814.0,
+      "older_evicted": 0.0,
+      "older_in_pool": 0.0,
+      "older_never_retained": 0.0,
+      "row_in_prev_elsewhere": 34815.0,
+      "solid_rows": 351890.0
+    },
+    "turn": {
+      "cells_seen": 84853.0,
+      "clean_in_rect": 759.0,
+      "edge_band_rect": 8167.0,
+      "lit_bytes": 402444.0,
+      "new": 272545.0,
+      "older_evicted": 1194.0,
+      "older_in_pool": 7809.0,
+      "older_never_retained": 7004.0,
+      "row_in_prev_elsewhere": 5330.0,
+      "solid_rows": 14784.0
+    }
+  },
+  "lit_by_colors": {
+    "17–64": {
+      "bytes": 1033042,
+      "px": 2412915,
+      "rects": 4241
+    },
+    "3–4": {
+      "bytes": 16650,
+      "px": 48021,
+      "rects": 446
+    },
+    "5–16": {
+      "bytes": 252634,
+      "px": 699779,
+      "rects": 2724
+    },
+    "65–256": {
+      "bytes": 6995009,
+      "px": 13854665,
+      "rects": 8917
+    },
+    ">256": {
+      "bytes": 14005675,
+      "px": 50271639,
+      "rects": 2937
+    },
+    "JPEG": {
+      "bytes": 1460537,
+      "px": 5832298,
+      "rects": 706
+    },
+    "≤2": {
+      "bytes": 4796,
+      "px": 218830,
+      "rects": 117
+    }
+  },
+  "max": 371782,
+  "messages": 5324,
+  "p50": 1143,
+  "p90": 12575,
+  "p95": 19756,
+  "p99": 41296,
+  "params": "lossy_q=60,refine_q=0",
+  "phases": {
+    "back": {
+      "by": {
+        "copy": 204617,
+        "drop": 25929,
+        "fill": 10590,
+        "frame_ref": 0,
+        "guard": 353961,
+        "hdr17": 26146,
+        "lit_delta": 1455989,
+        "lit_hdr": 77843,
+        "lit_jpeg": 246577,
+        "lit_xform": 1510061,
+        "lit_zstd": 3717309,
+        "retain": 90053,
+        "sprite_ref": 113966
+      },
+      "bytes": 7833041,
+      "frames": 1538
+    },
+    "first": {
+      "by": {
+        "copy": 0,
+        "drop": 0,
+        "fill": 0,
+        "frame_ref": 0,
+        "guard": 0,
+        "hdr17": 272,
+        "lit_delta": 0,
+        "lit_hdr": 172,
+        "lit_jpeg": 0,
+        "lit_xform": 0,
+        "lit_zstd": 504676,
+        "retain": 0,
+        "sprite_ref": 0
+      },
+      "bytes": 505120,
+      "frames": 16
+    },
+    "fwd": {
+      "by": {
+        "copy": 136449,
+        "drop": 10845,
+        "fill": 6397,
+        "frame_ref": 0,
+        "guard": 400388,
+        "hdr17": 15657,
+        "lit_delta": 1158405,
+        "lit_hdr": 60279,
+        "lit_jpeg": 691226,
+        "lit_xform": 3223471,
+        "lit_zstd": 5020709,
+        "retain": 121050,
+        "sprite_ref": 59100
+      },
+      "bytes": 10903976,
+      "frames": 921
+    },
+    "other": {
+      "by": {
+        "copy": 35618,
+        "drop": 0,
+        "fill": 1702,
+        "frame_ref": 0,
+        "guard": 54412,
+        "hdr17": 46104,
+        "lit_delta": 617356,
+        "lit_hdr": 40759,
+        "lit_jpeg": 313972,
+        "lit_xform": 634768,
+        "lit_zstd": 2150510,
+        "retain": 0,
+        "sprite_ref": 6532
+      },
+      "bytes": 3901733,
+      "frames": 2712
+    },
+    "page": {
+      "by": {
+        "copy": 180,
+        "drop": 0,
+        "fill": 373,
+        "frame_ref": 2,
+        "guard": 2859,
+        "hdr17": 799,
+        "lit_delta": 986841,
+        "lit_hdr": 2875,
+        "lit_jpeg": 154259,
+        "lit_xform": 371207,
+        "lit_zstd": 426635,
+        "retain": 120,
+        "sprite_ref": 317
+      },
+      "bytes": 1946467,
+      "frames": 47
+    },
+    "settle": {
+      "by": {
+        "copy": 0,
+        "drop": 0,
+        "fill": 0,
+        "frame_ref": 0,
+        "guard": 0,
+        "hdr17": 170,
+        "lit_delta": 0,
+        "lit_hdr": 1137,
+        "lit_jpeg": 0,
+        "lit_xform": 2125322,
+        "lit_zstd": 0,
+        "retain": 0,
+        "sprite_ref": 0
+      },
+      "bytes": 2126629,
+      "frames": 10
+    },
+    "turn": {
+      "by": {
+        "copy": 10502,
+        "drop": 567,
+        "fill": 571,
+        "frame_ref": 0,
+        "guard": 59581,
+        "hdr17": 1360,
+        "lit_delta": 85206,
+        "lit_hdr": 4159,
+        "lit_jpeg": 47214,
+        "lit_xform": 70078,
+        "lit_zstd": 195787,
+        "retain": 5084,
+        "sprite_ref": 5843
+      },
+      "bytes": 485952,
+      "frames": 80
+    }
+  },
+  "scenes": [
+    {
+      "bytes": 2182967,
+      "max": 316827,
+      "messages": 164,
+      "p50": 3756,
+      "p95": 33079,
+      "p99": 309253,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 3592,
+            "drop": 0,
+            "fill": 1010,
+            "frame_ref": 0,
+            "guard": 40270,
+            "hdr17": 1343,
+            "lit_delta": 28877,
+            "lit_hdr": 2185,
+            "lit_jpeg": 31850,
+            "lit_xform": 88364,
+            "lit_zstd": 50895,
+            "retain": 72,
+            "sprite_ref": 5560
+          },
+          "bytes": 254018,
+          "frames": 79
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 11,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 81591,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 81619,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 2221,
+            "drop": 0,
+            "fill": 706,
+            "frame_ref": 0,
+            "guard": 136413,
+            "hdr17": 765,
+            "lit_delta": 33534,
+            "lit_hdr": 2237,
+            "lit_jpeg": 150336,
+            "lit_xform": 465302,
+            "lit_zstd": 119202,
+            "retain": 542,
+            "sprite_ref": 3123
+          },
+          "bytes": 914381,
+          "frames": 45
+        },
+        "other": {
+          "by": {
+            "copy": 22,
+            "drop": 0,
+            "fill": 348,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 544,
+            "lit_delta": 594,
+            "lit_hdr": 19,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 49,
+            "retain": 0,
+            "sprite_ref": 883
+          },
+          "bytes": 2459,
+          "frames": 32
+        },
+        "page": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 11,
+            "frame_ref": 0,
+            "guard": 953,
+            "hdr17": 34,
+            "lit_delta": 25282,
+            "lit_hdr": 312,
+            "lit_jpeg": 50017,
+            "lit_xform": 79849,
+            "lit_zstd": 16585,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 173043,
+          "frames": 2
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 51,
+            "lit_delta": 0,
+            "lit_hdr": 409,
+            "lit_jpeg": 0,
+            "lit_xform": 749713,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 750173,
+          "frames": 3
+        },
+        "turn": {
+          "by": {
+            "copy": 70,
+            "drop": 0,
+            "fill": 10,
+            "frame_ref": 0,
+            "guard": 193,
+            "hdr17": 34,
+            "lit_delta": 0,
+            "lit_hdr": 29,
+            "lit_jpeg": 0,
+            "lit_xform": 6833,
+            "lit_zstd": 80,
+            "retain": 12,
+            "sprite_ref": 13
+          },
+          "bytes": 7274,
+          "frames": 2
+        }
+      },
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744",
+      "settle_exact_bytes": 750173,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 1184252,
+      "max": 325450,
+      "messages": 149,
+      "p50": 3625,
+      "p95": 13115,
+      "p99": 167434,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 2406,
+            "drop": 0,
+            "fill": 689,
+            "frame_ref": 0,
+            "guard": 32743,
+            "hdr17": 1003,
+            "lit_delta": 40618,
+            "lit_hdr": 1868,
+            "lit_jpeg": 42070,
+            "lit_xform": 76925,
+            "lit_zstd": 23835,
+            "retain": 0,
+            "sprite_ref": 2747
+          },
+          "bytes": 224904,
+          "frames": 59
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 11,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 81591,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 81619,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 2663,
+            "drop": 0,
+            "fill": 738,
+            "frame_ref": 0,
+            "guard": 26427,
+            "hdr17": 1037,
+            "lit_delta": 46094,
+            "lit_hdr": 2130,
+            "lit_jpeg": 47543,
+            "lit_xform": 191101,
+            "lit_zstd": 50705,
+            "retain": 385,
+            "sprite_ref": 2248
+          },
+          "bytes": 371071,
+          "frames": 61
+        },
+        "other": {
+          "by": {
+            "copy": 11,
+            "drop": 0,
+            "fill": 120,
+            "frame_ref": 0,
+            "guard": 580,
+            "hdr17": 357,
+            "lit_delta": 594,
+            "lit_hdr": 119,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 467,
+            "retain": 0,
+            "sprite_ref": 280
+          },
+          "bytes": 2528,
+          "frames": 21
+        },
+        "page": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 11,
+            "frame_ref": 2,
+            "guard": 953,
+            "hdr17": 51,
+            "lit_delta": 25282,
+            "lit_hdr": 312,
+            "lit_jpeg": 50017,
+            "lit_xform": 79849,
+            "lit_zstd": 16585,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 173062,
+          "frames": 3
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 174,
+            "lit_jpeg": 0,
+            "lit_xform": 325259,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 325450,
+          "frames": 1
+        },
+        "turn": {
+          "by": {
+            "copy": 104,
+            "drop": 0,
+            "fill": 82,
+            "frame_ref": 0,
+            "guard": 1296,
+            "hdr17": 51,
+            "lit_delta": 0,
+            "lit_hdr": 37,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 3926,
+            "retain": 12,
+            "sprite_ref": 110
+          },
+          "bytes": 5618,
+          "frames": 3
+        }
+      },
+      "scene": "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731",
+      "settle_exact_bytes": 325450,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 2029903,
+      "max": 325450,
+      "messages": 238,
+      "p50": 4271,
+      "p95": 22627,
+      "p99": 81619,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 6321,
+            "drop": 0,
+            "fill": 2308,
+            "frame_ref": 0,
+            "guard": 249786,
+            "hdr17": 2465,
+            "lit_delta": 41884,
+            "lit_hdr": 3820,
+            "lit_jpeg": 57327,
+            "lit_xform": 206985,
+            "lit_zstd": 67783,
+            "retain": 60,
+            "sprite_ref": 17838
+          },
+          "bytes": 656577,
+          "frames": 145
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 11,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 81591,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 81619,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 2344,
+            "drop": 0,
+            "fill": 749,
+            "frame_ref": 0,
+            "guard": 43398,
+            "hdr17": 833,
+            "lit_delta": 13461,
+            "lit_hdr": 2600,
+            "lit_jpeg": 135174,
+            "lit_xform": 406963,
+            "lit_zstd": 161628,
+            "retain": 604,
+            "sprite_ref": 2997
+          },
+          "bytes": 770751,
+          "frames": 49
+        },
+        "other": {
+          "by": {
+            "copy": 55,
+            "drop": 0,
+            "fill": 391,
+            "frame_ref": 0,
+            "guard": 638,
+            "hdr17": 578,
+            "lit_delta": 594,
+            "lit_hdr": 19,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 49,
+            "retain": 0,
+            "sprite_ref": 2156
+          },
+          "bytes": 4480,
+          "frames": 34
+        },
+        "page": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 11,
+            "frame_ref": 0,
+            "guard": 953,
+            "hdr17": 34,
+            "lit_delta": 25282,
+            "lit_hdr": 312,
+            "lit_jpeg": 50017,
+            "lit_xform": 79849,
+            "lit_zstd": 16585,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 173043,
+          "frames": 2
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 174,
+            "lit_jpeg": 0,
+            "lit_xform": 325259,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 325450,
+          "frames": 1
+        },
+        "turn": {
+          "by": {
+            "copy": 197,
+            "drop": 0,
+            "fill": 102,
+            "frame_ref": 0,
+            "guard": 5522,
+            "hdr17": 102,
+            "lit_delta": 5994,
+            "lit_hdr": 79,
+            "lit_jpeg": 2315,
+            "lit_xform": 2708,
+            "lit_zstd": 102,
+            "retain": 12,
+            "sprite_ref": 850
+          },
+          "bytes": 17983,
+          "frames": 6
+        }
+      },
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "settle_exact_bytes": 325450,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 4645308,
+      "max": 371782,
+      "messages": 203,
+      "p50": 5363,
+      "p95": 91761,
+      "p99": 151927,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 2162,
+            "drop": 0,
+            "fill": 651,
+            "frame_ref": 0,
+            "guard": 15697,
+            "hdr17": 884,
+            "lit_delta": 25095,
+            "lit_hdr": 2237,
+            "lit_jpeg": 84034,
+            "lit_xform": 435255,
+            "lit_zstd": 96313,
+            "retain": 285,
+            "sprite_ref": 1373
+          },
+          "bytes": 663986,
+          "frames": 52
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 11,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 81591,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 81619,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 3545,
+            "drop": 0,
+            "fill": 1027,
+            "frame_ref": 0,
+            "guard": 179820,
+            "hdr17": 1071,
+            "lit_delta": 41513,
+            "lit_hdr": 4537,
+            "lit_jpeg": 322485,
+            "lit_xform": 875699,
+            "lit_zstd": 361301,
+            "retain": 990,
+            "sprite_ref": 2658
+          },
+          "bytes": 1794646,
+          "frames": 63
+        },
+        "other": {
+          "by": {
+            "copy": 55,
+            "drop": 0,
+            "fill": 610,
+            "frame_ref": 0,
+            "guard": 53194,
+            "hdr17": 1292,
+            "lit_delta": 39114,
+            "lit_hdr": 2199,
+            "lit_jpeg": 313972,
+            "lit_xform": 632280,
+            "lit_zstd": 197991,
+            "retain": 0,
+            "sprite_ref": 1493
+          },
+          "bytes": 1242200,
+          "frames": 76
+        },
+        "page": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 5582,
+            "retain": 12,
+            "sprite_ref": 0
+          },
+          "bytes": 5621,
+          "frames": 1
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 0,
+            "lit_hdr": 345,
+            "lit_jpeg": 0,
+            "lit_xform": 709434,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 709813,
+          "frames": 2
+        },
+        "turn": {
+          "by": {
+            "copy": 312,
+            "drop": 0,
+            "fill": 92,
+            "frame_ref": 0,
+            "guard": 52570,
+            "hdr17": 136,
+            "lit_delta": 1150,
+            "lit_hdr": 364,
+            "lit_jpeg": 43861,
+            "lit_xform": 41503,
+            "lit_zstd": 6933,
+            "retain": 139,
+            "sprite_ref": 363
+          },
+          "bytes": 147423,
+          "frames": 8
+        }
+      },
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "settle_exact_bytes": 709813,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 958561,
+      "max": 48249,
+      "messages": 185,
+      "p50": 3070,
+      "p95": 13385,
+      "p99": 39084,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 4686,
+            "drop": 0,
+            "fill": 37,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 510,
+            "lit_delta": 29694,
+            "lit_hdr": 831,
+            "lit_jpeg": 0,
+            "lit_xform": 2083,
+            "lit_zstd": 16497,
+            "retain": 212,
+            "sprite_ref": 345
+          },
+          "bytes": 54895,
+          "frames": 30
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 10730,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 10757,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 30130,
+            "drop": 0,
+            "fill": 307,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 2397,
+            "lit_delta": 201297,
+            "lit_hdr": 6028,
+            "lit_jpeg": 0,
+            "lit_xform": 168221,
+            "lit_zstd": 224976,
+            "retain": 3694,
+            "sprite_ref": 6319
+          },
+          "bytes": 643369,
+          "frames": 141
+        },
+        "other": {
+          "by": {
+            "copy": 22,
+            "drop": 0,
+            "fill": 21,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 68,
+            "lit_delta": 0,
+            "lit_hdr": 9,
+            "lit_jpeg": 0,
+            "lit_xform": 2488,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 277
+          },
+          "bytes": 2885,
+          "frames": 4
+        },
+        "page": {
+          "by": {
+            "copy": 96,
+            "drop": 0,
+            "fill": 170,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 119,
+            "lit_delta": 145637,
+            "lit_hdr": 299,
+            "lit_jpeg": 0,
+            "lit_xform": 33981,
+            "lit_zstd": 64797,
+            "retain": 36,
+            "sprite_ref": 289
+          },
+          "bytes": 245424,
+          "frames": 7
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 48,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 224,
+            "lit_hdr": 19,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 856,
+            "retain": 24,
+            "sprite_ref": 26
+          },
+          "bytes": 1231,
+          "frames": 2
+        }
+      },
+      "scene": "com.absinthe.libchecker/canvas/20261212-164852",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 475657,
+      "max": 48249,
+      "messages": 117,
+      "p50": 2445,
+      "p95": 13054,
+      "p99": 39370,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 15817,
+            "drop": 0,
+            "fill": 144,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 1360,
+            "lit_delta": 91270,
+            "lit_hdr": 2526,
+            "lit_jpeg": 0,
+            "lit_xform": 4810,
+            "lit_zstd": 30425,
+            "retain": 880,
+            "sprite_ref": 2466
+          },
+          "bytes": 149698,
+          "frames": 80
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 10730,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 10757,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 4621,
+            "drop": 0,
+            "fill": 67,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 442,
+            "lit_delta": 24719,
+            "lit_hdr": 831,
+            "lit_jpeg": 0,
+            "lit_xform": 18795,
+            "lit_zstd": 41260,
+            "retain": 1141,
+            "sprite_ref": 613
+          },
+          "bytes": 92489,
+          "frames": 26
+        },
+        "other": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "page": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 10,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 102,
+            "lit_delta": 146435,
+            "lit_hdr": 95,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 48209,
+            "retain": 12,
+            "sprite_ref": 0
+          },
+          "bytes": 194863,
+          "frames": 6
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 1352,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 68,
+            "lit_delta": 7247,
+            "lit_hdr": 211,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 18814,
+            "retain": 12,
+            "sprite_ref": 146
+          },
+          "bytes": 27850,
+          "frames": 4
+        }
+      },
+      "scene": "com.absinthe.libchecker/drag3s/20261212-164840",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 1267735,
+      "max": 43677,
+      "messages": 349,
+      "p50": 2529,
+      "p95": 10757,
+      "p99": 37411,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 63285,
+            "drop": 0,
+            "fill": 736,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 4726,
+            "lit_delta": 329874,
+            "lit_hdr": 10165,
+            "lit_jpeg": 0,
+            "lit_xform": 37436,
+            "lit_zstd": 138493,
+            "retain": 2777,
+            "sprite_ref": 12982
+          },
+          "bytes": 600474,
+          "frames": 278
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 10730,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 10757,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 14540,
+            "drop": 0,
+            "fill": 116,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 952,
+            "lit_delta": 69106,
+            "lit_hdr": 2474,
+            "lit_jpeg": 0,
+            "lit_xform": 131375,
+            "lit_zstd": 164350,
+            "retain": 2570,
+            "sprite_ref": 1572
+          },
+          "bytes": 387055,
+          "frames": 56
+        },
+        "other": {
+          "by": {
+            "copy": 12,
+            "drop": 0,
+            "fill": 11,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 40,
+          "frames": 1
+        },
+        "page": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 43,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 119,
+            "lit_delta": 208531,
+            "lit_hdr": 217,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 45180,
+            "retain": 12,
+            "sprite_ref": 0
+          },
+          "bytes": 254102,
+          "frames": 7
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 2007,
+            "drop": 0,
+            "fill": 10,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 102,
+            "lit_delta": 11392,
+            "lit_hdr": 214,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 1281,
+            "retain": 12,
+            "sprite_ref": 289
+          },
+          "bytes": 15307,
+          "frames": 6
+        }
+      },
+      "scene": "com.absinthe.libchecker/fling/20261212-164819",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 664234,
+      "max": 40934,
+      "messages": 142,
+      "p50": 2663,
+      "p95": 14092,
+      "p99": 39685,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 13576,
+            "drop": 0,
+            "fill": 68,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 1156,
+            "lit_delta": 89546,
+            "lit_hdr": 2242,
+            "lit_jpeg": 0,
+            "lit_xform": 5657,
+            "lit_zstd": 26779,
+            "retain": 521,
+            "sprite_ref": 1762
+          },
+          "bytes": 141307,
+          "frames": 68
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 10730,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 10757,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 12170,
+            "drop": 0,
+            "fill": 69,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 935,
+            "lit_delta": 90584,
+            "lit_hdr": 2283,
+            "lit_jpeg": 0,
+            "lit_xform": 68568,
+            "lit_zstd": 109418,
+            "retain": 2352,
+            "sprite_ref": 1422
+          },
+          "bytes": 287801,
+          "frames": 55
+        },
+        "other": {
+          "by": {
+            "copy": 23,
+            "drop": 0,
+            "fill": 31,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 51,
+            "lit_delta": 0,
+            "lit_hdr": 9,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 581,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 695,
+          "frames": 3
+        },
+        "page": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 43,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 119,
+            "lit_delta": 204004,
+            "lit_hdr": 206,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 9254,
+            "retain": 24,
+            "sprite_ref": 28
+          },
+          "bytes": 213678,
+          "frames": 7
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 1458,
+            "drop": 0,
+            "fill": 19,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 136,
+            "lit_delta": 6451,
+            "lit_hdr": 218,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 1327,
+            "retain": 142,
+            "sprite_ref": 245
+          },
+          "bytes": 9996,
+          "frames": 8
+        }
+      },
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 1357910,
+      "max": 40196,
+      "messages": 944,
+      "p50": 759,
+      "p95": 6308,
+      "p99": 11677,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 6170,
+            "drop": 0,
+            "fill": 688,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 1173,
+            "lit_delta": 36437,
+            "lit_hdr": 3378,
+            "lit_jpeg": 0,
+            "lit_xform": 12879,
+            "lit_zstd": 184048,
+            "retain": 1878,
+            "sprite_ref": 5073
+          },
+          "bytes": 251724,
+          "frames": 69
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 12,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 19291,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 19320,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 3297,
+            "drop": 0,
+            "fill": 633,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 680,
+            "lit_delta": 43146,
+            "lit_hdr": 2006,
+            "lit_jpeg": 0,
+            "lit_xform": 87024,
+            "lit_zstd": 98435,
+            "retain": 5817,
+            "sprite_ref": 1958
+          },
+          "bytes": 242996,
+          "frames": 40
+        },
+        "other": {
+          "by": {
+            "copy": 11990,
+            "drop": 0,
+            "fill": 50,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 14127,
+            "lit_delta": 184594,
+            "lit_hdr": 12697,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 568398,
+            "retain": 0,
+            "sprite_ref": 300
+          },
+          "bytes": 792156,
+          "frames": 831
+        },
+        "page": {
+          "by": {
+            "copy": 12,
+            "drop": 0,
+            "fill": 10,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 60,
+            "lit_jpeg": 0,
+            "lit_xform": 12286,
+            "lit_zstd": 27811,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 40196,
+          "frames": 1
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 230,
+            "drop": 0,
+            "fill": 28,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 5076,
+            "lit_hdr": 144,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 5645,
+            "retain": 192,
+            "sprite_ref": 169
+          },
+          "bytes": 11518,
+          "frames": 2
+        }
+      },
+      "scene": "com.android.settings/canvas/20261212-164619",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 1242820,
+      "max": 40196,
+      "messages": 724,
+      "p50": 859,
+      "p95": 7785,
+      "p99": 11780,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 7996,
+            "drop": 0,
+            "fill": 201,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 1564,
+            "lit_delta": 40745,
+            "lit_hdr": 4092,
+            "lit_jpeg": 0,
+            "lit_xform": 3520,
+            "lit_zstd": 311310,
+            "retain": 1374,
+            "sprite_ref": 4928
+          },
+          "bytes": 375730,
+          "frames": 92
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 12,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 19291,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 19320,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 2917,
+            "drop": 0,
+            "fill": 121,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 578,
+            "lit_delta": 2160,
+            "lit_hdr": 1215,
+            "lit_jpeg": 0,
+            "lit_xform": 11565,
+            "lit_zstd": 136645,
+            "retain": 2133,
+            "sprite_ref": 735
+          },
+          "bytes": 158069,
+          "frames": 34
+        },
+        "other": {
+          "by": {
+            "copy": 7922,
+            "drop": 0,
+            "fill": 50,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 10064,
+            "lit_delta": 116753,
+            "lit_hdr": 8856,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 486547,
+            "retain": 0,
+            "sprite_ref": 780
+          },
+          "bytes": 630972,
+          "frames": 592
+        },
+        "page": {
+          "by": {
+            "copy": 12,
+            "drop": 0,
+            "fill": 10,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 60,
+            "lit_jpeg": 0,
+            "lit_xform": 12286,
+            "lit_zstd": 27811,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 40196,
+          "frames": 1
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 380,
+            "drop": 0,
+            "fill": 45,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 68,
+            "lit_delta": 2169,
+            "lit_hdr": 279,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 15260,
+            "retain": 59,
+            "sprite_ref": 273
+          },
+          "bytes": 18533,
+          "frames": 4
+        }
+      },
+      "scene": "com.android.settings/drag3s/20261212-164557",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 1311651,
+      "max": 40196,
+      "messages": 672,
+      "p50": 907,
+      "p95": 8397,
+      "p99": 12124,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 11031,
+            "drop": 0,
+            "fill": 2181,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 2567,
+            "lit_delta": 74526,
+            "lit_hdr": 5979,
+            "lit_jpeg": 0,
+            "lit_xform": 58886,
+            "lit_zstd": 301658,
+            "retain": 5448,
+            "sprite_ref": 11757
+          },
+          "bytes": 474033,
+          "frames": 151
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 12,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 19291,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 19320,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 1738,
+            "drop": 0,
+            "fill": 338,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 374,
+            "lit_delta": 15747,
+            "lit_hdr": 1000,
+            "lit_jpeg": 0,
+            "lit_xform": 69011,
+            "lit_zstd": 97643,
+            "retain": 4498,
+            "sprite_ref": 573
+          },
+          "bytes": 190922,
+          "frames": 22
+        },
+        "other": {
+          "by": {
+            "copy": 6940,
+            "drop": 0,
+            "fill": 30,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 8347,
+            "lit_delta": 121537,
+            "lit_hdr": 7466,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 421258,
+            "retain": 0,
+            "sprite_ref": 131
+          },
+          "bytes": 565709,
+          "frames": 491
+        },
+        "page": {
+          "by": {
+            "copy": 12,
+            "drop": 0,
+            "fill": 10,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 60,
+            "lit_jpeg": 0,
+            "lit_xform": 12286,
+            "lit_zstd": 27811,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 40196,
+          "frames": 1
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 546,
+            "drop": 0,
+            "fill": 66,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 102,
+            "lit_delta": 3476,
+            "lit_hdr": 333,
+            "lit_jpeg": 0,
+            "lit_xform": 1600,
+            "lit_zstd": 14659,
+            "retain": 144,
+            "sprite_ref": 545
+          },
+          "bytes": 21471,
+          "frames": 6
+        }
+      },
+      "scene": "com.android.settings/fling/20261212-164533",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 1224575,
+      "max": 48502,
+      "messages": 735,
+      "p50": 751,
+      "p95": 8206,
+      "p99": 11781,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 4704,
+            "drop": 0,
+            "fill": 290,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 1088,
+            "lit_delta": 9192,
+            "lit_hdr": 2691,
+            "lit_jpeg": 0,
+            "lit_xform": 5008,
+            "lit_zstd": 195710,
+            "retain": 2141,
+            "sprite_ref": 2709
+          },
+          "bytes": 223533,
+          "frames": 64
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 12,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 19291,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 19320,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 3216,
+            "drop": 0,
+            "fill": 597,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 714,
+            "lit_delta": 29188,
+            "lit_hdr": 1868,
+            "lit_jpeg": 0,
+            "lit_xform": 93664,
+            "lit_zstd": 118946,
+            "retain": 4550,
+            "sprite_ref": 1717
+          },
+          "bytes": 254460,
+          "frames": 42
+        },
+        "other": {
+          "by": {
+            "copy": 8566,
+            "drop": 0,
+            "fill": 40,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 10506,
+            "lit_delta": 153576,
+            "lit_hdr": 9272,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 465730,
+            "retain": 0,
+            "sprite_ref": 170
+          },
+          "bytes": 647860,
+          "frames": 618
+        },
+        "page": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 61,
+            "lit_jpeg": 0,
+            "lit_xform": 13121,
+            "lit_zstd": 35303,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 48502,
+          "frames": 1
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 714,
+            "drop": 0,
+            "fill": 18,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 153,
+            "lit_delta": 1914,
+            "lit_hdr": 384,
+            "lit_jpeg": 0,
+            "lit_xform": 1923,
+            "lit_zstd": 25105,
+            "retain": 335,
+            "sprite_ref": 354
+          },
+          "bytes": 30900,
+          "frames": 9
+        }
+      },
+      "scene": "com.android.settings/wheel/20261212-164506",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 2974068,
+      "max": 76909,
+      "messages": 187,
+      "p50": 14896,
+      "p95": 28468,
+      "p99": 33479,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 17301,
+            "drop": 16416,
+            "fill": 529,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 1785,
+            "lit_delta": 157729,
+            "lit_hdr": 9832,
+            "lit_jpeg": 2713,
+            "lit_xform": 170570,
+            "lit_zstd": 933940,
+            "retain": 28446,
+            "sprite_ref": 10213
+          },
+          "bytes": 1349474,
+          "frames": 105
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 14557,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 14584,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 15367,
+            "drop": 0,
+            "fill": 297,
+            "frame_ref": 0,
+            "guard": 95,
+            "hdr17": 1275,
+            "lit_delta": 117599,
+            "lit_hdr": 8085,
+            "lit_jpeg": 3681,
+            "lit_xform": 208751,
+            "lit_zstd": 1094179,
+            "retain": 27385,
+            "sprite_ref": 8023
+          },
+          "bytes": 1484737,
+          "frames": 75
+        },
+        "other": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 13
+          },
+          "bytes": 30,
+          "frames": 1
+        },
+        "page": {
+          "by": {
+            "copy": 12,
+            "drop": 0,
+            "fill": 11,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 51597,
+            "lit_hdr": 244,
+            "lit_jpeg": 1052,
+            "lit_xform": 11925,
+            "lit_zstd": 23563,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 88438,
+          "frames": 2
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 8,
+            "lit_jpeg": 0,
+            "lit_xform": 5041,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 5066,
+          "frames": 1
+        },
+        "turn": {
+          "by": {
+            "copy": 425,
+            "drop": 126,
+            "fill": 46,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 15265,
+            "lit_hdr": 171,
+            "lit_jpeg": 0,
+            "lit_xform": 4384,
+            "lit_zstd": 10509,
+            "retain": 714,
+            "sprite_ref": 65
+          },
+          "bytes": 31739,
+          "frames": 2
+        }
+      },
+      "scene": "de.szalkowski.activitylauncher/canvas/20261212-174111",
+      "settle_exact_bytes": 5066,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 1190300,
+      "max": 73406,
+      "messages": 113,
+      "p50": 9634,
+      "p95": 20845,
+      "p99": 23276,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 11310,
+            "drop": 0,
+            "fill": 192,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 1224,
+            "lit_delta": 72325,
+            "lit_hdr": 6885,
+            "lit_jpeg": 20467,
+            "lit_xform": 138754,
+            "lit_zstd": 363171,
+            "retain": 10089,
+            "sprite_ref": 8127
+          },
+          "bytes": 632544,
+          "frames": 72
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 14557,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 14584,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 5123,
+            "drop": 0,
+            "fill": 92,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 510,
+            "lit_delta": 55555,
+            "lit_hdr": 3244,
+            "lit_jpeg": 8401,
+            "lit_xform": 78030,
+            "lit_zstd": 253764,
+            "retain": 11404,
+            "sprite_ref": 3925
+          },
+          "bytes": 420048,
+          "frames": 30
+        },
+        "other": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 51,
+            "lit_delta": 0,
+            "lit_hdr": 46,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 3529,
+            "retain": 0,
+            "sprite_ref": 13
+          },
+          "bytes": 3639,
+          "frames": 3
+        },
+        "page": {
+          "by": {
+            "copy": 12,
+            "drop": 0,
+            "fill": 11,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 51597,
+            "lit_hdr": 206,
+            "lit_jpeg": 1052,
+            "lit_xform": 11925,
+            "lit_zstd": 20098,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 84935,
+          "frames": 2
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 18,
+            "lit_jpeg": 0,
+            "lit_xform": 5418,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 5453,
+          "frames": 1
+        },
+        "turn": {
+          "by": {
+            "copy": 537,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 68,
+            "lit_delta": 4385,
+            "lit_hdr": 433,
+            "lit_jpeg": 1038,
+            "lit_xform": 4270,
+            "lit_zstd": 17176,
+            "retain": 489,
+            "sprite_ref": 701
+          },
+          "bytes": 29097,
+          "frames": 4
+        }
+      },
+      "scene": "de.szalkowski.activitylauncher/drag3s/20261212-174042",
+      "settle_exact_bytes": 5453,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 3341520,
+      "max": 73406,
+      "messages": 264,
+      "p50": 11085,
+      "p95": 26790,
+      "p99": 31406,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 25198,
+            "drop": 9513,
+            "fill": 629,
+            "frame_ref": 0,
+            "guard": 15445,
+            "hdr17": 2312,
+            "lit_delta": 271838,
+            "lit_hdr": 13290,
+            "lit_jpeg": 2400,
+            "lit_xform": 206940,
+            "lit_zstd": 723847,
+            "retain": 26049,
+            "sprite_ref": 18133
+          },
+          "bytes": 1315594,
+          "frames": 136
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 14557,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 14584,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 20542,
+            "drop": 10845,
+            "fill": 409,
+            "frame_ref": 0,
+            "guard": 9150,
+            "hdr17": 1989,
+            "lit_delta": 249507,
+            "lit_hdr": 12643,
+            "lit_jpeg": 8842,
+            "lit_xform": 181221,
+            "lit_zstd": 1344961,
+            "retain": 34882,
+            "sprite_ref": 12314
+          },
+          "bytes": 1887305,
+          "frames": 117
+        },
+        "other": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 0,
+            "lit_hdr": 38,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 3465,
+            "retain": 0,
+            "sprite_ref": 12
+          },
+          "bytes": 3549,
+          "frames": 2
+        },
+        "page": {
+          "by": {
+            "copy": 12,
+            "drop": 0,
+            "fill": 11,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 51597,
+            "lit_hdr": 206,
+            "lit_jpeg": 1052,
+            "lit_xform": 11925,
+            "lit_zstd": 20098,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 84935,
+          "frames": 2
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 0,
+            "lit_delta": 0,
+            "lit_hdr": 0,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 0,
+          "frames": 0
+        },
+        "turn": {
+          "by": {
+            "copy": 868,
+            "drop": 441,
+            "fill": 28,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 102,
+            "lit_delta": 6421,
+            "lit_hdr": 524,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 25487,
+            "retain": 922,
+            "sprite_ref": 760
+          },
+          "bytes": 35553,
+          "frames": 6
+        }
+      },
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "settle_exact_bytes": 0,
+      "settle_refine_bytes": 0
+    },
+    {
+      "bytes": 1651457,
+      "max": 73418,
+      "messages": 138,
+      "p50": 10518,
+      "p95": 24536,
+      "p99": 31317,
+      "phases": {
+        "back": {
+          "by": {
+            "copy": 9062,
+            "drop": 0,
+            "fill": 237,
+            "frame_ref": 0,
+            "guard": 20,
+            "hdr17": 986,
+            "lit_delta": 116339,
+            "lit_hdr": 5822,
+            "lit_jpeg": 5716,
+            "lit_xform": 55989,
+            "lit_zstd": 252605,
+            "retain": 9821,
+            "sprite_ref": 7953
+          },
+          "bytes": 464550,
+          "frames": 58
+        },
+        "first": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 14557,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 14584,
+          "frames": 1
+        },
+        "fwd": {
+          "by": {
+            "copy": 12015,
+            "drop": 0,
+            "fill": 131,
+            "frame_ref": 0,
+            "guard": 5085,
+            "hdr17": 1105,
+            "lit_delta": 125195,
+            "lit_hdr": 7098,
+            "lit_jpeg": 14764,
+            "lit_xform": 168181,
+            "lit_zstd": 643296,
+            "retain": 18103,
+            "sprite_ref": 8903
+          },
+          "bytes": 1003876,
+          "frames": 65
+        },
+        "other": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 51,
+            "lit_delta": 0,
+            "lit_hdr": 10,
+            "lit_jpeg": 0,
+            "lit_xform": 0,
+            "lit_zstd": 2446,
+            "retain": 0,
+            "sprite_ref": 24
+          },
+          "bytes": 2531,
+          "frames": 3
+        },
+        "page": {
+          "by": {
+            "copy": 12,
+            "drop": 0,
+            "fill": 11,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 34,
+            "lit_delta": 51597,
+            "lit_hdr": 215,
+            "lit_jpeg": 1052,
+            "lit_xform": 11925,
+            "lit_zstd": 21363,
+            "retain": 24,
+            "sprite_ref": 0
+          },
+          "bytes": 86233,
+          "frames": 2
+        },
+        "settle": {
+          "by": {
+            "copy": 0,
+            "drop": 0,
+            "fill": 0,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 17,
+            "lit_delta": 0,
+            "lit_hdr": 9,
+            "lit_jpeg": 0,
+            "lit_xform": 5198,
+            "lit_zstd": 0,
+            "retain": 0,
+            "sprite_ref": 0
+          },
+          "bytes": 5224,
+          "frames": 1
+        },
+        "turn": {
+          "by": {
+            "copy": 1254,
+            "drop": 0,
+            "fill": 25,
+            "frame_ref": 0,
+            "guard": 0,
+            "hdr17": 136,
+            "lit_delta": 14042,
+            "lit_hdr": 720,
+            "lit_jpeg": 0,
+            "lit_xform": 6857,
+            "lit_zstd": 48627,
+            "retain": 1864,
+            "sprite_ref": 934
+          },
+          "bytes": 74459,
+          "frames": 8
+        }
+      },
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026",
+      "settle_exact_bytes": 5224,
+      "settle_refine_bytes": 0
+    }
+  ],
+  "stable_segments": [
+    {
+      "bytes": 914381,
+      "bytes_per_kpx": 293729.842595567,
+      "dir": 1,
+      "disp_px": 3113,
+      "frames": 45,
+      "from": 4,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744",
+      "speed_cv": 0.3333803713321686,
+      "verified_median": 0.6391666531562805
+    },
+    {
+      "bytes": 42295,
+      "bytes_per_kpx": 259478.52760736196,
+      "dir": -1,
+      "disp_px": 163,
+      "frames": 17,
+      "from": 49,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744",
+      "speed_cv": 0.8748303055763245,
+      "verified_median": 0.6658333539962769
+    },
+    {
+      "bytes": 139880,
+      "bytes_per_kpx": 47416.94915254237,
+      "dir": -1,
+      "disp_px": 2950,
+      "frames": 43,
+      "from": 77,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744",
+      "speed_cv": 0.3866006135940552,
+      "verified_median": 0.6441666483879089
+    },
+    {
+      "bytes": 70729,
+      "bytes_per_kpx": 421005.95238095237,
+      "dir": 1,
+      "disp_px": 168,
+      "frames": 17,
+      "from": 120,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744",
+      "speed_cv": 0.8882021307945251,
+      "verified_median": 0.6549999713897705
+    },
+    {
+      "bytes": 242100,
+      "bytes_per_kpx": 524025.97402597405,
+      "dir": 1,
+      "disp_px": 462,
+      "frames": 31,
+      "from": 4,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731",
+      "speed_cv": 0.2744739055633545,
+      "verified_median": 0.6625000238418579
+    },
+    {
+      "bytes": 91331,
+      "bytes_per_kpx": 206631.221719457,
+      "dir": -1,
+      "disp_px": 442,
+      "frames": 26,
+      "from": 36,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731",
+      "speed_cv": 0.19303826987743378,
+      "verified_median": 0.6641666889190674
+    },
+    {
+      "bytes": 151866,
+      "bytes_per_kpx": 317048.0167014614,
+      "dir": 1,
+      "disp_px": 479,
+      "frames": 31,
+      "from": 62,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731",
+      "speed_cv": 0.32870230078697205,
+      "verified_median": 0.6625000238418579
+    },
+    {
+      "bytes": 93584,
+      "bytes_per_kpx": 195373.69519832986,
+      "dir": -1,
+      "disp_px": 479,
+      "frames": 30,
+      "from": 93,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731",
+      "speed_cv": 0.27513882517814636,
+      "verified_median": 0.6633333563804626
+    },
+    {
+      "bytes": 770751,
+      "bytes_per_kpx": 247591.0697076775,
+      "dir": 1,
+      "disp_px": 3113,
+      "frames": 49,
+      "from": 4,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "speed_cv": 0.7299312353134155,
+      "verified_median": 0.6433333158493042
+    },
+    {
+      "bytes": 110249,
+      "bytes_per_kpx": 35415.676196594926,
+      "dir": -1,
+      "disp_px": 3113,
+      "frames": 28,
+      "from": 65,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "speed_cv": 0.4881560802459717,
+      "verified_median": 0.6191666722297668
+    },
+    {
+      "bytes": 118786,
+      "bytes_per_kpx": 38158.04690009637,
+      "dir": 1,
+      "disp_px": 3113,
+      "frames": 26,
+      "from": 93,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "speed_cv": 0.4590400159358978,
+      "verified_median": 0.6141666769981384
+    },
+    {
+      "bytes": 162115,
+      "bytes_per_kpx": 52076.774815290715,
+      "dir": -1,
+      "disp_px": 3113,
+      "frames": 34,
+      "from": 119,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "speed_cv": 0.6001994609832764,
+      "verified_median": 0.6399999856948853
+    },
+    {
+      "bytes": 129059,
+      "bytes_per_kpx": 41458.079023450045,
+      "dir": 1,
+      "disp_px": 3113,
+      "frames": 31,
+      "from": 153,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "speed_cv": 0.5429591536521912,
+      "verified_median": 0.6175000071525574
+    },
+    {
+      "bytes": 128841,
+      "bytes_per_kpx": 41388.05011243174,
+      "dir": -1,
+      "disp_px": 3113,
+      "frames": 27,
+      "from": 194,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "speed_cv": 0.4776931703090668,
+      "verified_median": 0.6166666746139526
+    },
+    {
+      "bytes": 213130,
+      "bytes_per_kpx": 1224885.0574712644,
+      "dir": 1,
+      "disp_px": 174,
+      "frames": 19,
+      "from": 23,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "speed_cv": 1.0671099424362183,
+      "verified_median": 0.6066666841506958
+    },
+    {
+      "bytes": 75868,
+      "bytes_per_kpx": 426224.71910112357,
+      "dir": 1,
+      "disp_px": 178,
+      "frames": 19,
+      "from": 49,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "speed_cv": 0.8624647855758667,
+      "verified_median": 0.6583333611488342
+    },
+    {
+      "bytes": 68888,
+      "bytes_per_kpx": 384849.1620111732,
+      "dir": 1,
+      "disp_px": 179,
+      "frames": 19,
+      "from": 83,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "speed_cv": 0.7703016996383667,
+      "verified_median": 0.6583333611488342
+    },
+    {
+      "bytes": 745652,
+      "bytes_per_kpx": 555627.4217585693,
+      "dir": 1,
+      "disp_px": 1342,
+      "frames": 18,
+      "from": 115,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "speed_cv": 0.2520524263381958,
+      "verified_median": 0.5991666913032532
+    },
+    {
+      "bytes": 282043,
+      "bytes_per_kpx": 4339123.076923077,
+      "dir": -1,
+      "disp_px": 65,
+      "frames": 10,
+      "from": 136,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "speed_cv": 0.8031005263328552,
+      "verified_median": 0.6308333277702332
+    },
+    {
+      "bytes": 439589,
+      "bytes_per_kpx": 345588.8364779874,
+      "dir": 1,
+      "disp_px": 1272,
+      "frames": 15,
+      "from": 148,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "speed_cv": 0.3219202756881714,
+      "verified_median": 0.574999988079071
+    },
+    {
+      "bytes": 278535,
+      "bytes_per_kpx": 8192205.882352941,
+      "dir": -1,
+      "disp_px": 34,
+      "frames": 7,
+      "from": 167,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "speed_cv": 0.8554729223251343,
+      "verified_median": 0.4925000071525574
+    },
+    {
+      "bytes": 205756,
+      "bytes_per_kpx": 90442.1978021978,
+      "dir": 1,
+      "disp_px": 2275,
+      "frames": 26,
+      "from": 7,
+      "scene": "com.absinthe.libchecker/canvas/20261212-164852",
+      "speed_cv": 0.2926842272281647,
+      "verified_median": 0.5266666412353516
+    },
+    {
+      "bytes": 268222,
+      "bytes_per_kpx": 81949.89306446684,
+      "dir": 1,
+      "disp_px": 3273,
+      "frames": 41,
+      "from": 34,
+      "scene": "com.absinthe.libchecker/canvas/20261212-164852",
+      "speed_cv": 0.37046730518341064,
+      "verified_median": 0.5149999856948853
+    },
+    {
+      "bytes": 29973,
+      "bytes_per_kpx": 171274.2857142857,
+      "dir": -1,
+      "disp_px": 175,
+      "frames": 16,
+      "from": 75,
+      "scene": "com.absinthe.libchecker/canvas/20261212-164852",
+      "speed_cv": 0.9332147836685181,
+      "verified_median": 0.4975000023841858
+    },
+    {
+      "bytes": 160015,
+      "bytes_per_kpx": 33567.233060625134,
+      "dir": -1,
+      "disp_px": 4767,
+      "frames": 70,
+      "from": 94,
+      "scene": "com.absinthe.libchecker/canvas/20261212-164852",
+      "speed_cv": 0.3993567228317261,
+      "verified_median": 0.4699999988079071
+    },
+    {
+      "bytes": 26153,
+      "bytes_per_kpx": 163456.25,
+      "dir": 1,
+      "disp_px": 160,
+      "frames": 16,
+      "from": 164,
+      "scene": "com.absinthe.libchecker/canvas/20261212-164852",
+      "speed_cv": 0.7339959144592285,
+      "verified_median": 0.5724999904632568
+    },
+    {
+      "bytes": 87887,
+      "bytes_per_kpx": 189004.30107526883,
+      "dir": 1,
+      "disp_px": 465,
+      "frames": 25,
+      "from": 6,
+      "scene": "com.absinthe.libchecker/drag3s/20261212-164840",
+      "speed_cv": 0.2399560660123825,
+      "verified_median": 0.5683333277702332
+    },
+    {
+      "bytes": 53828,
+      "bytes_per_kpx": 115759.13978494624,
+      "dir": -1,
+      "disp_px": 465,
+      "frames": 25,
+      "from": 31,
+      "scene": "com.absinthe.libchecker/drag3s/20261212-164840",
+      "speed_cv": 0.27707740664482117,
+      "verified_median": 0.4933333396911621
+    },
+    {
+      "bytes": 65998,
+      "bytes_per_kpx": 138943.15789473685,
+      "dir": 1,
+      "disp_px": 475,
+      "frames": 27,
+      "from": 56,
+      "scene": "com.absinthe.libchecker/drag3s/20261212-164840",
+      "speed_cv": 0.2486172318458557,
+      "verified_median": 0.5550000071525574
+    },
+    {
+      "bytes": 47925,
+      "bytes_per_kpx": 100894.73684210527,
+      "dir": -1,
+      "disp_px": 475,
+      "frames": 29,
+      "from": 83,
+      "scene": "com.absinthe.libchecker/drag3s/20261212-164840",
+      "speed_cv": 0.30013108253479004,
+      "verified_median": 0.5041666626930237
+    },
+    {
+      "bytes": 387055,
+      "bytes_per_kpx": 95006.13647520864,
+      "dir": 1,
+      "disp_px": 4074,
+      "frames": 56,
+      "from": 9,
+      "scene": "com.absinthe.libchecker/fling/20261212-164819",
+      "speed_cv": 0.9365443587303162,
+      "verified_median": 0.5299999713897705
+    },
+    {
+      "bytes": 129237,
+      "bytes_per_kpx": 33403.204962522614,
+      "dir": -1,
+      "disp_px": 3869,
+      "frames": 58,
+      "from": 65,
+      "scene": "com.absinthe.libchecker/fling/20261212-164819",
+      "speed_cv": 0.9016300439834595,
+      "verified_median": 0.47583332657814026
+    },
+    {
+      "bytes": 129150,
+      "bytes_per_kpx": 34366.684406599255,
+      "dir": 1,
+      "disp_px": 3758,
+      "frames": 55,
+      "from": 123,
+      "scene": "com.absinthe.libchecker/fling/20261212-164819",
+      "speed_cv": 0.9389070272445679,
+      "verified_median": 0.5333333611488342
+    },
+    {
+      "bytes": 109359,
+      "bytes_per_kpx": 28098.40698869476,
+      "dir": -1,
+      "disp_px": 3892,
+      "frames": 56,
+      "from": 178,
+      "scene": "com.absinthe.libchecker/fling/20261212-164819",
+      "speed_cv": 1.0080968141555786,
+      "verified_median": 0.48249998688697815
+    },
+    {
+      "bytes": 109551,
+      "bytes_per_kpx": 29441.27922601451,
+      "dir": 1,
+      "disp_px": 3721,
+      "frames": 53,
+      "from": 234,
+      "scene": "com.absinthe.libchecker/fling/20261212-164819",
+      "speed_cv": 0.9131074547767639,
+      "verified_median": 0.5391666889190674
+    },
+    {
+      "bytes": 126049,
+      "bytes_per_kpx": 33550.43918019697,
+      "dir": -1,
+      "disp_px": 3757,
+      "frames": 58,
+      "from": 287,
+      "scene": "com.absinthe.libchecker/fling/20261212-164819",
+      "speed_cv": 0.8646005392074585,
+      "verified_median": 0.4791666567325592
+    },
+    {
+      "bytes": 16168,
+      "bytes_per_kpx": 202100.0,
+      "dir": 1,
+      "disp_px": 80,
+      "frames": 13,
+      "from": 13,
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804",
+      "speed_cv": 0.8355387449264526,
+      "verified_median": 0.5724999904632568
+    },
+    {
+      "bytes": 35435,
+      "bytes_per_kpx": 201335.22727272726,
+      "dir": 1,
+      "disp_px": 176,
+      "frames": 16,
+      "from": 29,
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804",
+      "speed_cv": 0.9164475202560425,
+      "verified_median": 0.5616666674613953
+    },
+    {
+      "bytes": 187063,
+      "bytes_per_kpx": 120375.16087516087,
+      "dir": 1,
+      "disp_px": 1554,
+      "frames": 39,
+      "from": 48,
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804",
+      "speed_cv": 0.9379339218139648,
+      "verified_median": 0.5425000190734863
+    },
+    {
+      "bytes": 27293,
+      "bytes_per_kpx": 167441.71779141104,
+      "dir": -1,
+      "disp_px": 163,
+      "frames": 15,
+      "from": 87,
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804",
+      "speed_cv": 0.8709928393363953,
+      "verified_median": 0.5241666436195374
+    },
+    {
+      "bytes": 119592,
+      "bytes_per_kpx": 85118.86120996441,
+      "dir": 1,
+      "disp_px": 1405,
+      "frames": 20,
+      "from": 102,
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804",
+      "speed_cv": 0.3944081664085388,
+      "verified_median": 0.5299999713897705
+    },
+    {
+      "bytes": 25095,
+      "bytes_per_kpx": 191564.8854961832,
+      "dir": -1,
+      "disp_px": 131,
+      "frames": 14,
+      "from": 122,
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804",
+      "speed_cv": 0.7638548016548157,
+      "verified_median": 0.5049999952316284
+    },
+    {
+      "bytes": 13973,
+      "bytes_per_kpx": 162476.7441860465,
+      "dir": 1,
+      "disp_px": 86,
+      "frames": 6,
+      "from": 136,
+      "scene": "com.absinthe.libchecker/wheel/20261212-164804",
+      "speed_cv": 0.40414294600486755,
+      "verified_median": 0.559166669845581
+    },
+    {
+      "bytes": 64457,
+      "bytes_per_kpx": 109064.2978003384,
+      "dir": 1,
+      "disp_px": 591,
+      "frames": 8,
+      "from": 268,
+      "scene": "com.android.settings/canvas/20261212-164619",
+      "speed_cv": 0.1650158315896988,
+      "verified_median": 0.38749998807907104
+    },
+    {
+      "bytes": 41886,
+      "bytes_per_kpx": 64738.7944358578,
+      "dir": 1,
+      "disp_px": 647,
+      "frames": 10,
+      "from": 277,
+      "scene": "com.android.settings/canvas/20261212-164619",
+      "speed_cv": 0.3403854966163635,
+      "verified_median": 0.4033333361148834
+    },
+    {
+      "bytes": 31054,
+      "bytes_per_kpx": 201649.35064935064,
+      "dir": -1,
+      "disp_px": 154,
+      "frames": 14,
+      "from": 309,
+      "scene": "com.android.settings/canvas/20261212-164619",
+      "speed_cv": 0.8465500473976135,
+      "verified_median": 0.31833332777023315
+    },
+    {
+      "bytes": 12204,
+      "bytes_per_kpx": 18053.254437869822,
+      "dir": -1,
+      "disp_px": 676,
+      "frames": 10,
+      "from": 331,
+      "scene": "com.android.settings/canvas/20261212-164619",
+      "speed_cv": 0.42195820808410645,
+      "verified_median": 0.3591666519641876
+    },
+    {
+      "bytes": 25869,
+      "bytes_per_kpx": 47553.30882352941,
+      "dir": -1,
+      "disp_px": 544,
+      "frames": 8,
+      "from": 342,
+      "scene": "com.android.settings/canvas/20261212-164619",
+      "speed_cv": 0.30468159914016724,
+      "verified_median": 0.3283333480358124
+    },
+    {
+      "bytes": 34744,
+      "bytes_per_kpx": 71489.71193415638,
+      "dir": -1,
+      "disp_px": 486,
+      "frames": 7,
+      "from": 353,
+      "scene": "com.android.settings/canvas/20261212-164619",
+      "speed_cv": 0.4224475622177124,
+      "verified_median": 0.3824999928474426
+    },
+    {
+      "bytes": 80639,
+      "bytes_per_kpx": 424415.7894736842,
+      "dir": 1,
+      "disp_px": 190,
+      "frames": 15,
+      "from": 404,
+      "scene": "com.android.settings/canvas/20261212-164619",
+      "speed_cv": 0.8207826614379883,
+      "verified_median": 0.40583333373069763
+    },
+    {
+      "bytes": 153761,
+      "bytes_per_kpx": 331381.4655172414,
+      "dir": 1,
+      "disp_px": 464,
+      "frames": 32,
+      "from": 270,
+      "scene": "com.android.settings/drag3s/20261212-164557",
+      "speed_cv": 0.14321765303611755,
+      "verified_median": 0.44333332777023315
+    },
+    {
+      "bytes": 165014,
+      "bytes_per_kpx": 355633.6206896552,
+      "dir": -1,
+      "disp_px": 464,
+      "frames": 32,
+      "from": 302,
+      "scene": "com.android.settings/drag3s/20261212-164557",
+      "speed_cv": 0.2054547518491745,
+      "verified_median": 0.4191666543483734
+    },
+    {
+      "bytes": 162710,
+      "bytes_per_kpx": 340397.48953974893,
+      "dir": 1,
+      "disp_px": 478,
+      "frames": 30,
+      "from": 334,
+      "scene": "com.android.settings/drag3s/20261212-164557",
+      "speed_cv": 0.2010546177625656,
+      "verified_median": 0.38999998569488525
+    },
+    {
+      "bytes": 47065,
+      "bytes_per_kpx": 98462.34309623431,
+      "dir": -1,
+      "disp_px": 478,
+      "frames": 31,
+      "from": 364,
+      "scene": "com.android.settings/drag3s/20261212-164557",
+      "speed_cv": 0.33182579278945923,
+      "verified_median": 0.4375
+    },
+    {
+      "bytes": 29819,
+      "bytes_per_kpx": 22884.881043745205,
+      "dir": -1,
+      "disp_px": 1303,
+      "frames": 14,
+      "from": 297,
+      "scene": "com.android.settings/fling/20261212-164533",
+      "speed_cv": 0.35680273175239563,
+      "verified_median": 0.36500000953674316
+    },
+    {
+      "bytes": 54509,
+      "bytes_per_kpx": 113324.32432432432,
+      "dir": -1,
+      "disp_px": 481,
+      "frames": 9,
+      "from": 312,
+      "scene": "com.android.settings/fling/20261212-164533",
+      "speed_cv": 0.3417414128780365,
+      "verified_median": 0.3791666626930237
+    },
+    {
+      "bytes": 11062,
+      "bytes_per_kpx": 14479.057591623037,
+      "dir": 1,
+      "disp_px": 764,
+      "frames": 7,
+      "from": 341,
+      "scene": "com.android.settings/fling/20261212-164533",
+      "speed_cv": 0.33857792615890503,
+      "verified_median": 0.34166666865348816
+    },
+    {
+      "bytes": 31056,
+      "bytes_per_kpx": 26520.922288642185,
+      "dir": -1,
+      "disp_px": 1171,
+      "frames": 21,
+      "from": 363,
+      "scene": "com.android.settings/fling/20261212-164533",
+      "speed_cv": 0.3499760031700134,
+      "verified_median": 0.37583333253860474
+    },
+    {
+      "bytes": 113726,
+      "bytes_per_kpx": 328687.8612716763,
+      "dir": -1,
+      "disp_px": 346,
+      "frames": 28,
+      "from": 385,
+      "scene": "com.android.settings/fling/20261212-164533",
+      "speed_cv": 0.6836711168289185,
+      "verified_median": 0.41583332419395447
+    },
+    {
+      "bytes": 81666,
+      "bytes_per_kpx": 669393.4426229508,
+      "dir": 1,
+      "disp_px": 122,
+      "frames": 14,
+      "from": 277,
+      "scene": "com.android.settings/wheel/20261212-164506",
+      "speed_cv": 0.7340528964996338,
+      "verified_median": 0.39750000834465027
+    },
+    {
+      "bytes": 68527,
+      "bytes_per_kpx": 374464.48087431694,
+      "dir": 1,
+      "disp_px": 183,
+      "frames": 16,
+      "from": 338,
+      "scene": "com.android.settings/wheel/20261212-164506",
+      "speed_cv": 0.756529688835144,
+      "verified_median": 0.460833340883255
+    },
+    {
+      "bytes": 76475,
+      "bytes_per_kpx": 463484.8484848485,
+      "dir": 1,
+      "disp_px": 165,
+      "frames": 14,
+      "from": 524,
+      "scene": "com.android.settings/wheel/20261212-164506",
+      "speed_cv": 0.8295949101448059,
+      "verified_median": 0.44333332777023315
+    },
+    {
+      "bytes": 30439,
+      "bytes_per_kpx": 68402.24719101124,
+      "dir": 1,
+      "disp_px": 445,
+      "frames": 6,
+      "from": 675,
+      "scene": "com.android.settings/wheel/20261212-164506",
+      "speed_cv": 0.20733915269374847,
+      "verified_median": 0.3700000047683716
+    },
+    {
+      "bytes": 19299,
+      "bytes_per_kpx": 209771.73913043478,
+      "dir": -1,
+      "disp_px": 92,
+      "frames": 11,
+      "from": 689,
+      "scene": "com.android.settings/wheel/20261212-164506",
+      "speed_cv": 0.7106069326400757,
+      "verified_median": 0.3291666805744171
+    },
+    {
+      "bytes": 22599,
+      "bytes_per_kpx": 301320.0,
+      "dir": -1,
+      "disp_px": 75,
+      "frames": 12,
+      "from": 718,
+      "scene": "com.android.settings/wheel/20261212-164506",
+      "speed_cv": 0.8668717741966248,
+      "verified_median": 0.3883333206176758
+    },
+    {
+      "bytes": 806342,
+      "bytes_per_kpx": 243093.7594211637,
+      "dir": 1,
+      "disp_px": 3317,
+      "frames": 44,
+      "from": 11,
+      "scene": "de.szalkowski.activitylauncher/canvas/20261212-174111",
+      "speed_cv": 0.28543177247047424,
+      "verified_median": 0.4325000047683716
+    },
+    {
+      "bytes": 57828,
+      "bytes_per_kpx": 93876.62337662338,
+      "dir": -1,
+      "disp_px": 616,
+      "frames": 9,
+      "from": 127,
+      "scene": "de.szalkowski.activitylauncher/canvas/20261212-174111",
+      "speed_cv": 0.3463008999824524,
+      "verified_median": 0.41083332896232605
+    },
+    {
+      "bytes": 95458,
+      "bytes_per_kpx": 167764.49912126537,
+      "dir": -1,
+      "disp_px": 569,
+      "frames": 8,
+      "from": 149,
+      "scene": "de.szalkowski.activitylauncher/canvas/20261212-174111",
+      "speed_cv": 0.3088698983192444,
+      "verified_median": 0.38499999046325684
+    },
+    {
+      "bytes": 228345,
+      "bytes_per_kpx": 827336.9565217391,
+      "dir": 1,
+      "disp_px": 276,
+      "frames": 18,
+      "from": 168,
+      "scene": "de.szalkowski.activitylauncher/canvas/20261212-174111",
+      "speed_cv": 0.8430747389793396,
+      "verified_median": 0.36000001430511475
+    },
+    {
+      "bytes": 229005,
+      "bytes_per_kpx": 768473.1543624161,
+      "dir": 1,
+      "disp_px": 298,
+      "frames": 18,
+      "from": 15,
+      "scene": "de.szalkowski.activitylauncher/drag3s/20261212-174042",
+      "speed_cv": 0.30416831374168396,
+      "verified_median": 0.35499998927116394
+    },
+    {
+      "bytes": 73754,
+      "bytes_per_kpx": 550402.9850746269,
+      "dir": -1,
+      "disp_px": 134,
+      "frames": 9,
+      "from": 33,
+      "scene": "de.szalkowski.activitylauncher/drag3s/20261212-174042",
+      "speed_cv": 0.17469701170921326,
+      "verified_median": 0.351666659116745
+    },
+    {
+      "bytes": 57907,
+      "bytes_per_kpx": 404944.05594405596,
+      "dir": 1,
+      "disp_px": 143,
+      "frames": 7,
+      "from": 74,
+      "scene": "de.szalkowski.activitylauncher/drag3s/20261212-174042",
+      "speed_cv": 0.33595559000968933,
+      "verified_median": 0.35249999165534973
+    },
+    {
+      "bytes": 500632,
+      "bytes_per_kpx": 486522.8377065112,
+      "dir": 1,
+      "disp_px": 1029,
+      "frames": 34,
+      "from": 5,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 1.0303064584732056,
+      "verified_median": 0.4300000071525574
+    },
+    {
+      "bytes": 59398,
+      "bytes_per_kpx": 61488.61283643892,
+      "dir": -1,
+      "disp_px": 966,
+      "frames": 6,
+      "from": 39,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.31210795044898987,
+      "verified_median": 0.4449999928474426
+    },
+    {
+      "bytes": 237781,
+      "bytes_per_kpx": 128878.59078590786,
+      "dir": 1,
+      "disp_px": 1845,
+      "frames": 14,
+      "from": 50,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.30050230026245117,
+      "verified_median": 0.46666666865348816
+    },
+    {
+      "bytes": 312329,
+      "bytes_per_kpx": 279114.38784629136,
+      "dir": 1,
+      "disp_px": 1119,
+      "frames": 17,
+      "from": 65,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.37093251943588257,
+      "verified_median": 0.40583333373069763
+    },
+    {
+      "bytes": 262253,
+      "bytes_per_kpx": 971307.4074074074,
+      "dir": 1,
+      "disp_px": 270,
+      "frames": 19,
+      "from": 83,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.6587805151939392,
+      "verified_median": 0.3233333230018616
+    },
+    {
+      "bytes": 100350,
+      "bytes_per_kpx": 185147.60147601477,
+      "dir": -1,
+      "disp_px": 542,
+      "frames": 13,
+      "from": 120,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.3511744439601898,
+      "verified_median": 0.35333332419395447
+    },
+    {
+      "bytes": 105313,
+      "bytes_per_kpx": 605247.1264367816,
+      "dir": -1,
+      "disp_px": 174,
+      "frames": 17,
+      "from": 134,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.6929042339324951,
+      "verified_median": 0.3375000059604645
+    },
+    {
+      "bytes": 103777,
+      "bytes_per_kpx": 71817.99307958478,
+      "dir": 1,
+      "disp_px": 1445,
+      "frames": 9,
+      "from": 151,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.31456008553504944,
+      "verified_median": 0.43833333253860474
+    },
+    {
+      "bytes": 119455,
+      "bytes_per_kpx": 114420.49808429119,
+      "dir": 1,
+      "disp_px": 1044,
+      "frames": 8,
+      "from": 161,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.21738019585609436,
+      "verified_median": 0.33916667103767395
+    },
+    {
+      "bytes": 138648,
+      "bytes_per_kpx": 200648.33574529667,
+      "dir": 1,
+      "disp_px": 691,
+      "frames": 11,
+      "from": 170,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.19857476651668549,
+      "verified_median": 0.4625000059604645
+    },
+    {
+      "bytes": 53910,
+      "bytes_per_kpx": 64485.645933014355,
+      "dir": -1,
+      "disp_px": 836,
+      "frames": 8,
+      "from": 216,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.1965220421552658,
+      "verified_median": 0.4099999964237213
+    },
+    {
+      "bytes": 199707,
+      "bytes_per_kpx": 378232.95454545453,
+      "dir": -1,
+      "disp_px": 528,
+      "frames": 25,
+      "from": 233,
+      "scene": "de.szalkowski.activitylauncher/fling/20261212-174053",
+      "speed_cv": 0.6424503922462463,
+      "verified_median": 0.35749998688697815
+    },
+    {
+      "bytes": 89882,
+      "bytes_per_kpx": 2042772.7272727273,
+      "dir": 1,
+      "disp_px": 44,
+      "frames": 8,
+      "from": 12,
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026",
+      "speed_cv": 1.113404393196106,
+      "verified_median": 0.3675000071525574
+    },
+    {
+      "bytes": 127149,
+      "bytes_per_kpx": 1077533.8983050848,
+      "dir": 1,
+      "disp_px": 118,
+      "frames": 14,
+      "from": 29,
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026",
+      "speed_cv": 0.8897901773452759,
+      "verified_median": 0.3491666615009308
+    },
+    {
+      "bytes": 79380,
+      "bytes_per_kpx": 923023.2558139535,
+      "dir": 1,
+      "disp_px": 86,
+      "frames": 11,
+      "from": 52,
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026",
+      "speed_cv": 0.7670894265174866,
+      "verified_median": 0.3641666769981384
+    },
+    {
+      "bytes": 196664,
+      "bytes_per_kpx": 247376.1006289308,
+      "dir": 1,
+      "disp_px": 795,
+      "frames": 12,
+      "from": 72,
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026",
+      "speed_cv": 0.49406108260154724,
+      "verified_median": 0.4566666781902313
+    },
+    {
+      "bytes": 115283,
+      "bytes_per_kpx": 823450.0,
+      "dir": -1,
+      "disp_px": 140,
+      "frames": 13,
+      "from": 84,
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026",
+      "speed_cv": 0.637277364730835,
+      "verified_median": 0.4358333349227905
+    },
+    {
+      "bytes": 327856,
+      "bytes_per_kpx": 236548.34054834055,
+      "dir": 1,
+      "disp_px": 1386,
+      "frames": 19,
+      "from": 99,
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026",
+      "speed_cv": 0.4633540213108063,
+      "verified_median": 0.3958333432674408
+    },
+    {
+      "bytes": 96108,
+      "bytes_per_kpx": 696434.7826086957,
+      "dir": -1,
+      "disp_px": 138,
+      "frames": 12,
+      "from": 118,
+      "scene": "de.szalkowski.activitylauncher/wheel/20261212-174026",
+      "speed_cv": 0.794990599155426,
+      "verified_median": 0.4925000071525574
+    }
+  ],
+  "top10_largest": [
+    {
+      "by": {
+        "hdr17": 17,
+        "lit_hdr": 147,
+        "lit_xform": 371618
+      },
+      "bytes": 371782,
+      "copies": 0,
+      "frame": 24,
+      "phase": "settle",
+      "resid_rows": 0,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "t_ms": 3800
+    },
+    {
+      "by": {
+        "hdr17": 17,
+        "lit_hdr": 198,
+        "lit_xform": 337816
+      },
+      "bytes": 338031,
+      "copies": 0,
+      "frame": 203,
+      "phase": "settle",
+      "resid_rows": 0,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "t_ms": 12402
+    },
+    {
+      "by": {
+        "hdr17": 17,
+        "lit_hdr": 174,
+        "lit_xform": 325259
+      },
+      "bytes": 325450,
+      "copies": 0,
+      "frame": 149,
+      "phase": "settle",
+      "resid_rows": 0,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731",
+      "t_ms": 6801
+    },
+    {
+      "by": {
+        "hdr17": 17,
+        "lit_hdr": 174,
+        "lit_xform": 325259
+      },
+      "bytes": 325450,
+      "copies": 0,
+      "frame": 238,
+      "phase": "settle",
+      "resid_rows": 0,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "t_ms": 11555
+    },
+    {
+      "by": {
+        "hdr17": 17,
+        "lit_hdr": 144,
+        "lit_xform": 316666
+      },
+      "bytes": 316827,
+      "copies": 0,
+      "frame": 149,
+      "phase": "settle",
+      "resid_rows": 0,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744",
+      "t_ms": 11831
+    },
+    {
+      "by": {
+        "hdr17": 17,
+        "lit_hdr": 189,
+        "lit_xform": 309047
+      },
+      "bytes": 309253,
+      "copies": 0,
+      "frame": 78,
+      "phase": "settle",
+      "resid_rows": 0,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744",
+      "t_ms": 6919
+    },
+    {
+      "by": {
+        "fill": 11,
+        "guard": 953,
+        "hdr17": 17,
+        "lit_delta": 25282,
+        "lit_hdr": 302,
+        "lit_jpeg": 50017,
+        "lit_xform": 79849,
+        "lit_zstd": 11003
+      },
+      "bytes": 167434,
+      "copies": 0,
+      "frame": 3,
+      "phase": "page",
+      "resid_rows": 804,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/canvas/20261212-164744",
+      "t_ms": 1078
+    },
+    {
+      "by": {
+        "fill": 11,
+        "guard": 953,
+        "hdr17": 17,
+        "lit_delta": 25282,
+        "lit_hdr": 302,
+        "lit_jpeg": 50017,
+        "lit_xform": 79849,
+        "lit_zstd": 11003
+      },
+      "bytes": 167434,
+      "copies": 0,
+      "frame": 3,
+      "phase": "page",
+      "resid_rows": 804,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731",
+      "t_ms": 1062
+    },
+    {
+      "by": {
+        "fill": 11,
+        "guard": 953,
+        "hdr17": 17,
+        "lit_delta": 25282,
+        "lit_hdr": 302,
+        "lit_jpeg": 50017,
+        "lit_xform": 79849,
+        "lit_zstd": 11003
+      },
+      "bytes": 167434,
+      "copies": 0,
+      "frame": 3,
+      "phase": "page",
+      "resid_rows": 804,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/fling/20261212-164711",
+      "t_ms": 1060
+    },
+    {
+      "by": {
+        "hdr17": 17,
+        "lit_hdr": 119,
+        "lit_jpeg": 1347,
+        "lit_xform": 128617,
+        "lit_zstd": 21827
+      },
+      "bytes": 151927,
+      "copies": 0,
+      "frame": 6,
+      "phase": "other",
+      "resid_rows": 524,
+      "scene": "InfinityLoop1309.NewPipeEnhanced/wheel/20261212-164651",
+      "t_ms": 1873
+    }
+  ],
+  "total_bytes": 27702918,
+  "trial": {
+    "cell_table_frames": 2257,
+    "delta": {
+      "saved": 1906531,
+      "skipped": 8322,
+      "tried": 9044,
+      "wins": 5120
+    },
+    "try_both": {
+      "n": 3313,
+      "plain_wins": 1671,
+      "saved_vs_xform": 640973
+    },
+    "zstd_calls": 31739
+  }
+}

@@ -169,6 +169,11 @@ QUIC/UDP/IP 头约 40 字节，所以合批比单发更划算；每个 JS tick �
 | `pool_rows` `canvas_rows` | 从池里贴回的行数、其中按画布坐标命中的行数 |
 | `cv_none` `cv_diff` `cv_short` | 滚动区域里没贴上画布的脏行：该坐标没有 / 有但内容不同 / 命中段短于最短行数 |
 | `edge_copy_rows` | 边缘带小矩形 COPY 搬了多少行 |
+| `seq` `cb_us` `enc_start_us` | cmp 基线：Kotlin 采集序号（相邻两条发出帧的序号差 − 1 = 中间被最新槽覆盖、没编码的采集帧数）；ImageReader 回调时刻、开始编码时刻（B 的 Marks 时钟，µs；同一时钟上才能相减，非抓屏帧为 0） |
+| `send_us` `cap_to_sent_us` `acq_us` `copy_us` `queue_us` | 同帧的 B 端分段（µs）：写 socket、从 Kotlin 交来像素到写完、acquireLatestImage、去行跨距、在槽里等到开始编码 |
+| `us_diff` `us_motion` `us_find` `us_apply` `us_pool` `us_edge` `us_block` | 编码分段（µs，只读计时、不进码流）：行比较 + 整帧哈希；位移段（含下列各项）；其中 `find_motion*`；认下位移后的应用（搬运映射 / 部分搬运行 / 重算脏行 / 写 COPY）；池查找；边缘带 COPY；残差矩形横移 COPY |
+| `us_resid` `us_rects` `us_lossy` `us_zstd` `us_jpeg` `us_retain` | 残差段（µs）及其内部：矩形切分、照片区分类（含 JPEG）、字面量 zstd 编码（含变换 / 差分试压）、JPEG、池登记（RETAIN/DROP） |
+| `us_mirror` `us_guard` `cell_tables` `guard_bytes` | JPEG 镜像执行、守卫比较与补发（µs）；本帧是否建了逐格索引（整行投票失败的退路，0/1）；守卫补发的字节（已含在 `bytes` 里） |
 | `lit_edge_px` `lit_edge_bytes` | 完全落在左右 40px 边缘带（`hash::band` 之外，滚动条/卡片圆角所在）里的字面量矩形：像素数、字节数（已含在 `bytes` 里） |
 
 ## 没做 / 待定
