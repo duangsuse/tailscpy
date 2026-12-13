@@ -1,5 +1,5 @@
 //! 语料重放评测（goal-v2 S0）。
-//!   hj-bench [--clock trace|<ms>] [--twice] [--out <目录>] <trace 目录或其父目录>…
+//!   hj-bench [--clock trace|<ms>] [--twice] [--jobs N] [--no-verify] [--out <目录>] <trace 目录或其父目录>…
 //! trace 目录 = 含 manifest.json 的录制目录（host 的 `POST /rec/start` 写出，格式见 session/src/rec.rs）。
 //! 时钟：`trace`（默认）用录制的时间戳喂 `Hint::TimeMs`；`<ms>` 是固定步长的模拟时钟（对照旧基线用）。
 //! 输出：`report.md` / `report.json`（**无墙钟**，同输入两次逐字节相同）+ `timing.json`（编码墙钟耗时，不参与确定性）。
@@ -92,7 +92,7 @@ fn png(path: &str, w: usize, h: usize, rgb: &[u8]) {
     std::fs::write(path, o).unwrap();
 }
 
-fn repair(enc: &mut Encoder, dec: &mut Decoder, r: &mut Res, fid: &mut u32, exact: bool, led: &mut Option<ledger::Ledger>, t: u32) {
+fn repair(enc: &mut Encoder, dec: &mut Decoder, verify: bool, r: &mut Res, fid: &mut u32, exact: bool, led: &mut Option<ledger::Ledger>, t: u32) {
     let input = if exact { hjvc::Input::Exact } else { hjvc::Input::Refine };
     if let Some(e) = enc.enc(input).0 {
         *fid += 1;
@@ -107,12 +107,13 @@ fn repair(enc: &mut Encoder, dec: &mut Decoder, r: &mut Res, fid: &mut u32, exac
         r.lossy_bytes += e.stat.bytes[hjvc::layer::LOSSY as usize] as u64;
         fnv(&mut r.hash, &m);
         if let Some(l) = led { l.repair(*fid as usize, t, &e, m.len(), exact); }
-        if dec.dec(&e).is_err() || dec.hash() != e.hash { r.fails += 1; }
+        if verify && (dec.dec(&e).is_err() || dec.hash() != e.hash) { r.fails += 1; }
     }
-    if exact && dec.fb() != enc.snapshot().px { r.fails += 1; }
+    if verify && exact && dec.fb() != enc.snapshot().px { r.fails += 1; }
 }
 
-fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>) -> Res {
+/// `verify = false`：只编码、只算流哈希，不跑解码器与 0px 比对（`--twice` 的第二遍、纯耗时轮次用；失败数不可信）。
+fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>, verify: bool) -> Res {
     let mut r = Res { name: tr.name.clone(), w: tr.w, h: tr.h, hash: 0xcbf29ce484222325, ..Default::default() };
     // 模拟支持全部字面量的查看端；不读取包名、不依赖会话层。
     let cfg = hjvc::Config { jpeg_ok: true, delta_lit: true, refine_q: 0, ..Default::default() };
@@ -128,6 +129,7 @@ fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>) -> Res 
     let (mut fid, mut first) = (0u32, true);
     let mut rep = trace::Replay::new(tr);
     let mut spare: Vec<u32> = Vec::new();
+    let mut px: Vec<u32> = Vec::new();
     let mut i = 0u64;
     let refine_ms = enc.params().iter().find(|p| p.key == "refine_ms").map_or(300, |p| p.val as u64);
     let mut last_t: Option<u64> = None;
@@ -137,21 +139,24 @@ fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>) -> Res 
     let mut seen: Option<(u32, i64, i64)> = None; // (epoch, 见过的原点下界, 上界)
     while let Some((_seq, t)) = rep.advance().expect("trace 读取失败") {
         r.frames += 1;
-        let px = rep.cur_px();
+        rep.cur_px_into(&mut px);
         let now = clock.map_or(t as u64, |c| i * c);
         if let Some(last) = last_t {
             let elapsed = now.saturating_sub(last);
             if elapsed >= refine_ms && refine_ms < 1000 && enc.refine_due().is_some() {
-                repair(&mut enc, &mut dec, &mut r, &mut fid, false, led, t);
+                repair(&mut enc, &mut dec, verify, &mut r, &mut fid, false, led, t);
             }
             if elapsed >= 1000 {
-                repair(&mut enc, &mut dec, &mut r, &mut fid, true, led, t);
+                repair(&mut enc, &mut dec, verify, &mut r, &mut fid, true, led, t);
                 last_t = None;
             }
         }
         enc.set_hint(hjvc::Hint::TimeMs(now));
         i += 1;
-        let input = px.clone(); // 输入帧复制放在计时外（宿主是把槽里的帧所有权交给编码器）
+        // 输入帧复制放在计时外（宿主是把槽里的帧所有权交给编码器）；复用编码器还回来的缓冲
+        let mut input = std::mem::take(&mut spare);
+        input.clear();
+        input.extend_from_slice(&px);
         let t0 = Instant::now();
         let (e, rec) = enc.enc(input);
         let dt = t0.elapsed();
@@ -211,8 +216,10 @@ fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>) -> Res 
             r.enc_ms.push(dt.as_secs_f64() * 1e3);
             r.us[0] += e.stat.us_diff as u64; r.us[1] += e.stat.us_motion as u64; r.us[2] += e.stat.us_find as u64; r.us[3] += e.stat.us_resid as u64; r.us[4] += dt.as_micros() as u64; for i in 0..3 { r.est[i] += e.stat.est[i]; } r.lossy_bytes += e.stat.bytes[hjvc::layer::LOSSY as usize] as u64; r.lossy_px += e.stat.lossy_px; r.us_m[0] += e.stat.us_mirror as u64; r.us_m[1] += e.stat.us_guard as u64; r.guard_px += e.stat.guard_px;
             let packet = hjvc::Packet { reset: flags & msg::RESET != 0, ..(&e).into() };
-            if let Err(er) = dec.dec(packet) { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("DECODE ERR #{} {er}", i - 1); } }
-            else if dec.hash() != e.hash { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("HASH MISMATCH #{}", i - 1); } }
+            if verify {
+                if let Err(er) = dec.dec(packet) { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("DECODE ERR #{} {er}", i - 1); } }
+                else if dec.hash() != e.hash { r.fails += 1; if std::env::var_os("HJ_DETAIL").is_some() { eprintln!("HASH MISMATCH #{}", i - 1); } }
+            }
         }
         if let Ok(d) = std::env::var("HJ_DUMP_A") {
             // HJ_DUMP_A=<帧序号,…>：A 端画面（解码结果）写 $HJ_DUMP_DIR/<名>-<序号>-a.png，真值 -t.png
@@ -246,7 +253,7 @@ fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>) -> Res 
         }
         // 正确性（规则 6：A 的画面对真值）：不同的像素只允许落在照片区（有损）；照片区以外一个都不许错
         let mut bad_outside = false;
-        if dec.fb() != &px[..] {
+        if verify && dec.fb() != &px[..] {
             let mut bl = hjvc::lossy::Blocks::new(&px, tr.w, tr.h);
             for (k, (&a, &b)) in dec.fb().iter().zip(px.iter()).enumerate() {
                 if a == b { continue; }
@@ -267,8 +274,8 @@ fn run(tr: &Trace, clock: Option<u64>, led: &mut Option<ledger::Ledger>) -> Res 
     // 录制结束后模拟一次完整停稳，不能省略最终无损传输成本。
     if let Some(t) = last_t {
         let t = t as u32;
-        if refine_ms < 1000 { repair(&mut enc, &mut dec, &mut r, &mut fid, false, led, t); }
-        repair(&mut enc, &mut dec, &mut r, &mut fid, true, led, t);
+        if refine_ms < 1000 { repair(&mut enc, &mut dec, verify, &mut r, &mut fid, false, led, t); }
+        repair(&mut enc, &mut dec, verify, &mut r, &mut fid, true, led, t);
     }
     let _ = spare;
     r
@@ -285,10 +292,12 @@ fn main() {
     let mut a: Vec<String> = std::env::args().skip(1).collect();
     let mut flag = |k: &str| a.iter().position(|s| s == k).map(|i| { a.remove(i); }).is_some();
     let twice = flag("--twice");
+    let flag_nv = flag("--no-verify"); // 只编码 + 流哈希：不跑解码器与 0px 比对（纯耗时 / 哈希轮次，约快 1/3；失败数不可信）
     let mut opt = |k: &str| a.iter().position(|s| s == k).map(|i| { let v = a.remove(i + 1); a.remove(i); v });
     let clock = match opt("--clock").as_deref() { None | Some("trace") => None, Some(v) => Some(v.parse::<u64>().expect("--clock trace|<ms>")) };
     let out = opt("--out");
     let ledger_dir = opt("--ledger");
+    let jobs_arg = opt("--jobs");
     let ledger_fast = std::env::var_os("HJ_LEDGER_FAST").is_some(); // 只记字节与耗时，跳过重复内容 / 位移核验（它们的哈希集合会冲掉缓存、抬高编码耗时）
     let mut dirs = Vec::new();
     for p in &a { collect(std::path::Path::new(p), &mut dirs); }
@@ -297,12 +306,43 @@ fn main() {
     let mut nondet = 0;
     let mut timing = String::from("{\n");
     let mut ledgers: Vec<ledger::Ledger> = Vec::new();
-    for d in &dirs {
+    // 各 trace 互相独立：默认按 CPU 核数并行（--jobs N 指定；=1 串行）。并行会让编码墙钟互相干扰，
+    // 所以 HJ_LEDGER_FAST（耗时轮次）与任何 HJ_* 调试输出默认串行；字节 / 哈希 / 报表与线程数无关（按输入顺序汇总）。
+    let debug_env = std::env::vars().any(|(k, _)| k.starts_with("HJ_") && !matches!(k.as_str(), "HJ_PARAMS" | "HJ_USEC" | "HJ_LEDGER_FAST"));
+    // 每个线程峰值约 350 MB（完整账本模式）：按 MemAvailable 限一下，免得把机器挤爆
+    let mem_cap = std::fs::read_to_string("/proc/meminfo").ok().and_then(|m| m.lines().find(|l| l.starts_with("MemAvailable:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<usize>().ok())).map_or(4, |kb| (kb / 524_288).max(1));
+    let verify = !flag_nv || debug_env;
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let jobs = jobs_arg.map(|v| v.parse::<usize>().expect("--jobs N")).unwrap_or(if ledger_fast || debug_env { 1 } else { cores.min(8).min(mem_cap) }).clamp(1, dirs.len());
+    struct Job { r: Res, led: Option<ledger::Ledger>, nondet: bool }
+    let work = |d: &std::path::PathBuf| -> Job {
         let tr = Trace::load(d).unwrap_or_else(|e| panic!("{e}"));
         let mut led = ledger_dir.as_ref().map(|_| ledger::Ledger::new(&tr.name, tr.w, tr.h, ledger_fast));
-        let r = run(&tr, clock, &mut led);
+        let r = run(&tr, clock, &mut led, verify);
+        let nondet = twice && run(&tr, clock, &mut None, false).hash != r.hash;
+        Job { r, led, nondet }
+    };
+    let jobs_out: Vec<Job> = if jobs <= 1 { dirs.iter().map(&work).collect() } else {
+        // 大的先发（frames.bin 字节数降序），减少尾部空转；结果按输入下标放回，输出顺序不变
+        let mut order: Vec<usize> = (0..dirs.len()).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(std::fs::metadata(dirs[i].join("frames.bin")).map_or(0, |m| m.len())));
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let slots: Vec<std::sync::Mutex<Option<Job>>> = (0..dirs.len()).map(|_| std::sync::Mutex::new(None)).collect();
+        std::thread::scope(|sc| {
+            for _ in 0..jobs {
+                std::thread::Builder::new().stack_size(16 << 20).spawn_scoped(sc, || loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&i) = order.get(k) else { break };
+                    *slots[i].lock().unwrap() = Some(work(&dirs[i]));
+                }).unwrap();
+            }
+        });
+        slots.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect()
+    };
+    if jobs > 1 { eprintln!("（{jobs} 线程并行；编码墙钟会互相干扰，要耗时请 --jobs 1）"); }
+    for Job { r, led, nondet: nd } in jobs_out {
         if let Some(l) = led { ledgers.push(l); }
-        if twice && run(&tr, clock, &mut None).hash != r.hash { nondet += 1; eprintln!("!! 非确定: {}", r.name); }
+        if nd { nondet += 1; eprintln!("!! 非确定: {}", r.name); }
         let mut t = r.enc_ms.clone();
         t.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let q = |f: f64| t.get(((t.len().max(1) - 1) as f64 * f) as usize).copied().unwrap_or(0.0);

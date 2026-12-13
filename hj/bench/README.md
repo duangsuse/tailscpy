@@ -23,6 +23,8 @@ S0 录了 3 个 App × 4 个场景（Settings、NewPipeEnhanced、libchecker；�
 
 ## 重放（codec 侧）
 
+默认按 CPU 核数并行（最多 8 线程、再按 MemAvailable 限；各 trace 独立，**输出与串行逐字节相同**）。`--jobs 1` 串行；`HJ_LEDGER_FAST` / 任何调试用 `HJ_*` 环境变量默认串行（并行会让编码墙钟互相干扰，要耗时就串行或固定单核）。`--no-verify` 只编码 + 流哈希、不跑解码器与 0px 比对（约快 1/3，失败数不可信，纯耗时轮次用）；`--twice` 的第二遍自动用它。全语料 16 条：串行 28 s → 并行 8 s；`--twice --ledger` 45 s → 13 s。
+
 ```sh
 cargo run --release -p hj-bench -- --twice --out /tmp/bench ~/corpus/trace        # 全部 trace；--twice = 每条跑两遍比流哈希
 cargo run --release -p hj-bench -- --clock 200 ~/corpus/trace/…/com.android.settings   # 固定步长的模拟时钟

@@ -20,24 +20,38 @@ cargo build --release -p hj-viewer --target wasm32-unknown-unknown 2>&1 | tail -
 cargo build --release -p hj-transport --example mock_b 2>&1 | tail -1
 # 假 B 端服务的是 viewer/web → 把最新的 wasm 放进去（否则测的是旧构建）
 cp "${CARGO_TARGET_DIR:-target}"/wasm32-unknown-unknown/release/hj_viewer.wasm viewer/web/viewer.wasm
-"${CARGO_TARGET_DIR:-target}"/release/examples/mock_b "$PORT" viewer/web >"$RUN/mock.log" 2>&1 &
+# 两个互不相干的场景（calc 量触摸延迟、keys 核对键盘注入）各用一个假 B 端 + 一个无头 Chrome，并行跑：
+# 以前串行 ≈ 50 s，大头是 auto.js 每一步等“画面安静”，不是 CPU。
+PORT2=$((PORT + 1))
+T="${CARGO_TARGET_DIR:-target}"
+"$T"/release/examples/mock_b "$PORT" viewer/web >"$RUN/mock.log" 2>&1 &
 MOCK=$!
-trap 'kill $MOCK 2>/dev/null || true' EXIT
-for _ in $(seq 1 20); do
-    sleep 0.3
-    curl -s -o /dev/null "http://127.0.0.1:$PORT/stats" && break
+"$T"/release/examples/mock_b "$PORT2" viewer/web >"$RUN/mock2.log" 2>&1 &
+MOCK2=$!
+trap 'kill $MOCK $MOCK2 2>/dev/null || true' EXIT
+for p in "$PORT" "$PORT2"; do
+    for _ in $(seq 1 20); do
+        sleep 0.3
+        curl -s -o /dev/null "http://127.0.0.1:$p/stats" && break
+    done
+    curl -s -o /dev/null "http://127.0.0.1:$p/stats" || { echo "假 B 端 $p 没起来"; exit 1; }
+    printf 'ab%.0s' {1..32} > "$RUN/token.$p"
 done
-curl -s -o /dev/null "http://127.0.0.1:$PORT/stats" || { echo "假 B 端没起来"; exit 1; }
 
-echo "== 无头 Chrome 跑自动脚本"
-printf 'ab%.0s' {1..32} > "$RUN/token.$PORT"
-e2e/run.py --port "$PORT" --app demo --auto calc --w 750 --h 1625 --dpi 200
+echo "== 无头 Chrome 跑自动脚本（calc）‖ 键盘 / 文字 / 剪贴板（keys；真的派发键盘事件 → wasm → WS → 假 B 端，注入写进 mock2.log）"
+rc=0
+e2e/run.py --port "$PORT" --app demo --auto calc --w 750 --h 1625 --dpi 200 >"$RUN/e2e-calc.log" 2>&1 &
+P1=$!
+e2e/run.py --port "$PORT2" --app demo --auto keys --w 750 --h 1625 --dpi 200 >"$RUN/e2e-keys.log" 2>&1 &
+P2=$!
+wait $P1 || rc=1
+wait $P2 || rc=1
+cat "$RUN/e2e-calc.log" "$RUN/e2e-keys.log"
+[ "$rc" = 0 ] || { echo "e2e 失败（见上）"; exit 1; }
 
-echo "== 键盘 / 文字 / 剪贴板（真的派发键盘事件 → wasm → WS → 假 B 端；假 B 端把收到的注入写进 mock.log）"
-e2e/run.py --port "$PORT" --app demo --auto keys --w 750 --h 1625 --dpi 200
 python3 - <<'PY'
 import os
-log = open(os.environ["MM2_RUN"] + "/mock.log").read().splitlines()
+log = open(os.environ["MM2_RUN"] + "/mock2.log").read().splitlines()
 inj = [l for l in log if l.startswith("[inject]")]
 def has(*seq):
     # 子序列：这些注入按此顺序出现（中间可以夹别的）
@@ -60,7 +74,7 @@ for name, seq in want:
 leaked = [l for l in inj if "code=3 " in l or "code=26 " in l or "code=24 " in l]
 print(("  ✔ " if not leaked else "  ✘ ") + "HOME / 电源 / 音量没有到达平台层" + (f"：{leaked}" if leaked else ""))
 bad += bool(leaked)
-assert not bad, f"{bad} 项注入核对失败；mock.log 里的注入：{inj}"
+assert not bad, f"{bad} 项注入核对失败；mock2.log 里的注入：{inj}"
 PY
 
 echo "OK"

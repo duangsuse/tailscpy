@@ -42,19 +42,23 @@ impl Trace {
 }
 
 /// 逐条应用，`cur` 始终是编码线程那一刻拿到的整屏 RGBA。
-pub struct Replay<'a> { tr: &'a Trace, cur: Vec<u8>, next: usize }
+pub struct Replay<'a> { tr: &'a Trace, cur: Vec<u8>, next: usize, raw: Vec<u8> }
 
 impl<'a> Replay<'a> {
-    pub fn new(tr: &'a Trace) -> Self { Replay { tr, cur: vec![0; tr.w * tr.h * 4], next: 0 } }
+    pub fn new(tr: &'a Trace) -> Self { Replay { tr, cur: vec![0; tr.w * tr.h * 4], next: 0, raw: Vec::new() } }
 
-    pub fn cur_px(&self) -> Vec<u32> {
-        self.cur.chunks_exact(4).map(|c| 0xFF00_0000 | (c[2] as u32) << 16 | (c[1] as u32) << 8 | c[0] as u32).collect()
+    /// 当前屏转成 0xAARRGGBB（复用 `out` 的容量：每帧 2.6 MB 的新分配会走 mmap + 缺页，多线程时互相抢内存锁）。
+    pub fn cur_px_into(&self, out: &mut Vec<u32>) {
+        out.clear();
+        out.extend(self.cur.chunks_exact(4).map(|c| 0xFF00_0000 | (c[2] as u32) << 16 | (c[1] as u32) << 8 | c[0] as u32));
     }
 
     pub fn advance(&mut self) -> Result<Option<(u32, u32)>, String> {
         let Some(r) = self.tr.recs.get(self.next) else { return Ok(None) };
         self.next += 1;
-        let mut raw = Vec::with_capacity(r.raw_len);
+        let mut raw = std::mem::take(&mut self.raw);
+        raw.clear();
+        raw.reserve(r.raw_len);
         ZlibDecoder::new(&r.z[..]).read_to_end(&mut raw).map_err(|x| format!("seq {} 解压失败: {x}", r.seq))?;
         if raw.len() != r.raw_len { return Err(format!("seq {} 长度不符", r.seq)); }
         let rb = self.tr.w * 4;
@@ -73,6 +77,8 @@ impl<'a> Replay<'a> {
                 p += n * rb;
             }
         }
-        Ok(Some((r.seq, r.t)))
+        let out = (r.seq, r.t);
+        self.raw = raw;
+        Ok(Some(out))
     }
 }

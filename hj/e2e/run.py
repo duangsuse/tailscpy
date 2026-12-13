@@ -62,7 +62,7 @@ else:
 t0 = time.time(); s = None
 try:
     while time.time() - t0 < a.timeout:
-        time.sleep(1); s = stats()
+        time.sleep(0.25); s = stats()
         if s and s.get("report"): break
 finally:
     if a.hold and s and s.get("report"):

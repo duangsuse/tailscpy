@@ -10,8 +10,9 @@ def get(p, path, to=5):
     except Exception as e: return json.dumps({"error": str(e)})
 def sh(c): return subprocess.run(["adb", "shell", c], capture_output=True, text=True).stdout.strip()
 def snap():
-    d = json.loads(get(8765, "/stats")) if get(8765, "/stats").startswith("{\"pkg") else {}
-    return {"daily_frames": d.get("frames"), "daily_inputs": d.get("inputs"), "temp": sh("dumpsys battery | grep temperature").split(":")[-1].strip(), "level": sh("dumpsys battery | grep level").split(":")[-1].strip(), "t": time.time()}
+    d = get(8765, "/stats"); d = json.loads(d) if d.startswith("{\"pkg") else {}
+    b = dict(l.strip().split(": ", 1) for l in sh("dumpsys battery | grep -E 'temperature|level'").splitlines() if ": " in l)   # 一次 adb 往返
+    return {"daily_frames": d.get("frames"), "daily_inputs": d.get("inputs"), "temp": b.get("temperature"), "level": b.get("level"), "t": time.time()}
 cnt = {}
 for spec in plan:
     app, sc, n = spec.split(":")
@@ -27,4 +28,4 @@ for spec in plan:
         post = snap()
         json.dump({"pre": pre, "post": post, "rc": p.returncode}, open(os.path.join(d, "env.json"), "w"))
         print(tag, "rc", p.returncode, "temp", pre["temp"], "->", post["temp"], "daily frames", pre["daily_frames"], "->", post["daily_frames"], flush=True)
-        time.sleep(3)
+        time.sleep(0.5)

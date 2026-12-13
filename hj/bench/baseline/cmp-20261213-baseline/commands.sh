@@ -11,7 +11,7 @@ cargo test --locked -p hjvc
 cargo check --locked -p hjvc --no-default-features --target wasm32-unknown-unknown
 cargo build --locked --release -p hj-bench
 
-# 1) 离线：确定性字节账（--twice 双跑流哈希；--ledger 写 ledger.{md,json}、frames.tsv）。Q60 = 默认运动档，Q0 = 始终无损。
+# 1) 离线：确定性字节账（默认多线程并行，输出与串行逐字节相同；--twice 双跑流哈希；--ledger 写 ledger.{md,json}、frames.tsv）。Q60 = 默认运动档，Q0 = 始终无损。
 for q in 60 0; do
   HJ_PARAMS="lossy_q=$q,refine_q=0" "$CARGO_TARGET_DIR/release/hj-bench" --twice --out "$out/q$q" --ledger "$out/q$q" "$HOME/corpus/trace" > "$out/q$q.log" 2>&1
 done

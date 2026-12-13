@@ -348,7 +348,7 @@ pub struct Seg { pub scene: String, pub from: usize, pub n: usize, pub dir: i64,
 pub fn segments(l: &Ledger) -> Vec<Seg> {
     let mut out = Vec::new();
     let mut cur: Vec<&Rec> = Vec::new();
-    let mut flush = |cur: &mut Vec<&Rec>, out: &mut Vec<Seg>| {
+    let flush = |cur: &mut Vec<&Rec>, out: &mut Vec<Seg>| {
         if cur.len() >= 6 {
             let mut vs: Vec<f32> = cur.iter().map(|r| r.verified).collect();
             vs.sort_by(|a, b| a.partial_cmp(b).unwrap());

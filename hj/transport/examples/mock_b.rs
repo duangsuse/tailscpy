@@ -69,13 +69,14 @@ impl Platform for MockPlatform {
         let host = self.host.get().ok_or("host 未就绪")?.clone();
         let (w, h) = (r.w as usize, r.h as usize);
         let flag = run.clone();
-        // 开会话后 2 秒、以及每次输入之后 1.5 秒内才推帧（之后画面静止：像真 App 一样，让两端能对账）
+        // 开会话后 ~1 秒、以及每次输入之后 PUSH_MS 内才推帧（之后画面静止：像真 App 一样，让两端能对账）。
+        // 早先是 1.5 s：auto.js 每一步要等“画面安静 250 ms”，16 次点按光等这个就 28 s；250 ms 足够出七八帧。
         LAST_INPUT.store(now_ms() + 500, Release);
         std::thread::spawn(move || {
             let mut t = 0u32;
             while flag.load(Acquire) {
                 std::thread::sleep(std::time::Duration::from_millis(33));
-                if now_ms().saturating_sub(LAST_INPUT.load(Acquire)) > 1500 {
+                if now_ms().saturating_sub(LAST_INPUT.load(Acquire)) > PUSH_MS {
                     continue;
                 }
                 let px = synth(w, h, t);
@@ -120,6 +121,8 @@ impl Platform for MockPlatform {
 
 static CLIP: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
+/// 输入之后继续推帧的时长（ms）。
+const PUSH_MS: u64 = 250;
 static LAST_INPUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn now_ms() -> u64 {

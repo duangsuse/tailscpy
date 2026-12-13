@@ -202,7 +202,7 @@ export const installAuto = (app) => {
     // r 键线框：A 端要能拿到这一帧执行过的操作矩形（层号 + 矩形）
     // 做法：打开 trace → 制造一点新画面（滚一下）→ 等一帧 → 读矩形数 → 关掉
     let wire = null;
-    try {
+    if (!app.trace) try {   // ?trace=1（cmp 基线）不做：它会在量完之后再滚出几帧
       app.x.hj_trace(1);
       await app.step('wire-probe', app.scroll(app.W / 2, app.H * 0.6, -app.H * 0.08, 120), 800);
       wire = { rects: Math.floor(app.x.hj_oprects_len() / 5) };
@@ -223,14 +223,23 @@ export const installAuto = (app) => {
       const fromApp = app.curApp;
       const other = Array.from(sel.options).map((o) => o.value).find((v) => v && v !== fromApp);
       if (other && app.params.get('trace') !== '1') {   // cmp 基线（?trace=1）：不换 App，免得新会话清掉 /stats 与 /frames
+        // 轮询 B 的 pkg 直到换成目标（以前固定睡 1.8 s + 1.5 s，两趟白等 ≈ 3 s）
+        const until = async (pkg, max = 4000) => {
+          const t0 = performance.now();
+          for (;;) {
+            const st = await (await fetch('/stats')).json();
+            if (st.pkg === pkg || performance.now() - t0 > max) return st;
+            await sleep(60);
+          }
+        };
         sel.value = other;
         sel.dispatchEvent(new Event('change'));
-        await sleep(1800);
-        const st = await (await fetch('/stats')).json();
+        const st = await until(other);
         appSwitch = { from: fromApp, to: other, serverPkg: st.pkg };
         sel.value = fromApp;
         sel.dispatchEvent(new Event('change'));
-        await sleep(1500);
+        await until(fromApp);
+        await app.settle(300, 3000);   // 回到原 App 的新会话要出几帧、B 要对完账，报告才有 0px 校验可看
       }
     } catch (e) { appSwitch = { error: String(e) }; }
 
