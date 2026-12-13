@@ -11,6 +11,7 @@ pub mod iface;
 pub mod keys;
 pub mod marks;
 pub mod rec;
+pub mod rndr;
 pub mod stats;
 
 pub use capture::Capture;

@@ -69,6 +69,7 @@ pub extern "system" fn Java_hj_Native_start<'l>(
         whitelist: jstr(&mut env, &whitelist).split(',').filter(|s| !s.is_empty()).map(String::from).collect(),
         fps: fps.max(1) as u32,
         zstd_level: level,
+        rndr: "hjvc".into(),
         hist: hist.max(2) as usize,
         sdk: sdk as u16,
         device: jstr(&mut env, &device),

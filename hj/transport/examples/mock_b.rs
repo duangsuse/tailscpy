@@ -72,6 +72,32 @@ impl Platform for MockPlatform {
         // 开会话后 ~1 秒、以及每次输入之后 PUSH_MS 内才推帧（之后画面静止：像真 App 一样，让两端能对账）。
         // 早先是 1.5 s：auto.js 每一步要等“画面安静 250 ms”，16 次点按光等这个就 28 s；250 ms 足够出七八帧。
         LAST_INPUT.store(now_ms() + 500, Release);
+        // REPLAY=<trace 目录>：不推合成画面，改为回放语料里的变化帧（`hj-bench --emit` 吐原始帧），按 REPLAY_FPS（默认 30）循环推送。
+        // 用来在真的查看器页面里测各个 rndr（hjvc 与外部编码器）的浏览器端解码 / 上传。画面尺寸要与 trace 一致（页面 &w=540&h=1200）。
+        if let Ok(trace) = std::env::var("REPLAY") {
+            let fps: f64 = std::env::var("REPLAY_FPS").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
+            let bench = std::env::var("HJ_BENCH").unwrap_or_else(|_| format!("{}/release/hj-bench", std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into())));
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let period = std::time::Duration::from_secs_f64(1.0 / fps);
+                let mut buf = vec![0u8; w * h * 4];
+                while flag.load(Acquire) {
+                    let mut ch = std::process::Command::new(&bench).args(["--emit", &trace]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().expect("起不来 hj-bench --emit");
+                    let mut out = ch.stdout.take().unwrap();
+                    while flag.load(Acquire) {
+                        let t0 = std::time::Instant::now();
+                        if out.read_exact(&mut buf).is_err() { break; }
+                        let px: Vec<u32> = buf.chunks_exact(4).map(|c| 0xFF00_0000 | (c[2] as u32) << 16 | (c[1] as u32) << 8 | c[0] as u32).collect();
+                        host.cap.submit(hjvc::as_bytes(&px), w, h, w * 4);
+                        if let Some(d) = period.checked_sub(t0.elapsed()) { std::thread::sleep(d); }
+                    }
+                    let _ = ch.kill();
+                    let _ = ch.wait();
+                }
+            });
+            STOP.lock().unwrap().replace(run);
+            return Ok(1);
+        }
         std::thread::spawn(move || {
             let mut t = 0u32;
             while flag.load(Acquire) {
@@ -137,7 +163,7 @@ fn main() {
     let port: u16 = a.first().and_then(|s| s.parse().ok()).unwrap_or(18099);
     let web = a.get(1).cloned().unwrap_or_else(|| format!("{}/../viewer/web", env!("CARGO_MANIFEST_DIR")));
     let platform = Arc::new(MockPlatform::default());
-    let host = Host::new(Config { token: Some([0xab; 32]), whitelist: vec!["demo".into(), "com.android.settings".into()], fps: 60, zstd_level: 3, hist: 4, sdk: 36, device: "mock".into() }, platform.clone());
+    let host = Host::new(Config { token: Some([0xab; 32]), whitelist: vec!["demo".into(), "com.android.settings".into()], fps: 60, zstd_level: 3, rndr: std::env::var("RNDR").unwrap_or_else(|_| "hjvc".into()), hist: 4, sdk: 36, device: "mock".into() }, platform.clone());
     let _ = platform.host.set(host.clone());
     spawn(host, Opts { port, webdir: web.into(), tailscale: false, wt_ip: None, extra_ip: None }).expect("监听失败");
     println!("假 B 端: http://127.0.0.1:{port}/?t={}&app=demo", "ab".repeat(32));

@@ -36,6 +36,8 @@ CODECS = {
     "av1-screen":        X("exact", "AV1 无损 + 屏幕内容工具（Palette + IntraBC）", RAW_IN + " -c:v libaom-av1 -pix_fmt gbrp -cpu-used 6 -threads 1 -aom-params lossless=1:tune-content=screen -f ivf {OUT}", RAW_OUT, "ivf", dec_in="-f ivf -i {IN}", fmt="gbrp"),
     "av1-screen-nopal":  X("exact", "AV1 屏幕内容，关 Palette（只留 IntraBC）", RAW_IN + " -c:v libaom-av1 -pix_fmt gbrp -cpu-used 6 -threads 1 -aom-params lossless=1:tune-content=screen:enable-palette=0 -f ivf {OUT}", RAW_OUT, "ivf", dec_in="-f ivf -i {IN}", fmt="gbrp"),
     "av1-screen-noibc":  X("exact", "AV1 屏幕内容，关 IntraBC（只留 Palette）", RAW_IN + " -c:v libaom-av1 -pix_fmt gbrp -cpu-used 6 -threads 1 -aom-params lossless=1:tune-content=screen:enable-intrabc=0 -f ivf {OUT}", RAW_OUT, "ivf", dec_in="-f ivf -i {IN}", fmt="gbrp"),
+    "av1-rt8-screen":    X("exact", "AV1 无损实时档 cpu-used 8 + 屏幕内容工具", RAW_IN + " -c:v libaom-av1 -pix_fmt gbrp -usage realtime -cpu-used 8 -lag-in-frames 0 -threads 1 -g 9999 -aom-params lossless=1:tune-content=screen -f ivf {OUT}", RAW_OUT, "ivf", dec_in="-f ivf -i {IN}", fmt="gbrp"),
+    "av1-rt5-screen":    X("exact", "AV1 无损实时档 cpu-used 5 + 屏幕内容工具", RAW_IN + " -c:v libaom-av1 -pix_fmt gbrp -usage realtime -cpu-used 5 -lag-in-frames 0 -threads 1 -g 9999 -aom-params lossless=1:tune-content=screen -f ivf {OUT}", RAW_OUT, "ivf", dec_in="-f ivf -i {IN}", fmt="gbrp"),
     "ffv1":              X("exact", "FFV1（纯帧内无损视频，参照）", RAW_IN + " -c:v ffv1 -pix_fmt bgr0 -level 3 -g 1 -threads 1 -f matroska {OUT}", RAW_OUT, "mkv", dec_in="-i {IN}"),
     # ---- 整帧独立编码的图像格式（抽样 1/24，估算全量）----
     "img-png":   X("image", "PNG（整帧，zlib 6）",           RAW_IN + " -c:v png -compression_level 6 -f image2pipe {OUT}", RAW_OUT, "bin", dec_in="-f image2pipe -c:v png -i {IN}", stride=24),

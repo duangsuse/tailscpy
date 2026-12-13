@@ -47,6 +47,8 @@ struct Viewer {
     hash: u64,
     frames: u32,
     resyncing: bool,
+    /// `?rndr=` 不是 hjvc：帧载荷由页面（WebCodecs）解码，wasm 只记账、不解码、不校验（见 `hj_set_opaque`）。
+    opaque: bool,
     seen: Fid,
     /// 层列表：每行 `idx\tname\ton\tpx\trects`。
     layers: String,
@@ -84,7 +86,7 @@ thread_local! {
     static V: RefCell<Viewer> = const { RefCell::new(Viewer {
         dec: None, out: Vec::new(), sid: 0, rid: 0, verify: false, events: Vec::new(),
         status: String::new(), apps: String::new(), clip: String::new(), fid: 0, hash: 0, frames: 0,
-        resyncing: false, seen: 0, layers: String::new(), stack_depth: 0, stack_top: String::new(), want: true,
+        resyncing: false, opaque: false, seen: 0, layers: String::new(), stack_depth: 0, stack_top: String::new(), want: true,
         pred: Pred { on: true, active: false, epoch: 0, recent: std::collections::VecDeque::new(), lat: 80.0, gain: [1.0, 1.0], origins: std::collections::VecDeque::new(), inputs: std::collections::VecDeque::new(), view: Vec::new(), d: 0, miss: 0 },
     }) };
 }
@@ -196,6 +198,13 @@ impl Viewer {
             self.resyncing = false;
         } else if self.resyncing {
             return 0; // 已请求重发：丢掉在途的旧流，等带 RESET 的那条
+        }
+        if self.opaque {
+            // 页面自己解码：这里只记 fid / 帧数；确认（Shown）由页面在解码完成后调 `hj_shown`
+            self.fid = fid;
+            self.seen = fid;
+            self.frames += 1;
+            return flag::FRAME;
         }
         if let Err(e) = dec.dec(hjvc::Packet { epoch, origin, ops, reset: flags & fmsg::RESET != 0 }) {
             // 画面与 B 的镜像已经失步：请求整屏重发，在 RESET 到达前忽略后续帧
@@ -320,6 +329,31 @@ pub unsafe extern "C" fn hj_on_message(p: *const u8, n: usize) -> u32 {
 }
 
 /// JS 把一帧贴到 canvas 之后调：回 Shown（B 据此做背压）。
+/// `?rndr=` 不是 hjvc 时调用：之后的帧消息不进 `hjvc::Decoder`，由 JS 取载荷解码。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_set_opaque(on: u32) {
+    with(|v| v.opaque = on != 0);
+}
+
+/// 页面读回的 RGBA 画布像素（`w` 由会话尺寸给定）的帧哈希：与 B 的 `hjvc::frame_hash` 同一口径。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hj_frame_hash_rgba(p: *const u8, n: usize, w: u32) -> u64 {
+    let b = bytes(p, n);
+    let px: Vec<u32> = b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    hjvc::frame_hash(&px, w as usize)
+}
+
+/// opaque 模式下由页面回报一帧的校验哈希（hjvc 模式 wasm 自己算）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_send_verify(fid: u32, hash: u64) {
+    with(|v| {
+        if v.sid != 0 {
+            let u = Up::Verify(Verify { sid: v.sid, fid, hash });
+            v.up(&u);
+        }
+    });
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn hj_shown(t_ms: u32, decode_us: u32) {
     with(|v| {

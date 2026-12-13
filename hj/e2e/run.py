@@ -9,7 +9,7 @@
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--app", default="com.miui.calculator"); ap.add_argument("--auto", default="calc", choices=["calc", "scroll", "fling", "wheel", "back", "canvas", "drag3s", "keys"])   # mm1 查看器支持的脚本
+ap.add_argument("--app", default="com.miui.calculator"); ap.add_argument("--auto", default="calc", choices=["calc", "scroll", "fling", "wheel", "back", "canvas", "drag3s", "keys", "watch"])   # mm1 查看器支持的脚本
 ap.add_argument("--port", type=int, default=int(os.environ.get("MM2_PORT", "8765"))); ap.add_argument("--phone", default="")
 ap.add_argument("--w", type=int, default=540); ap.add_argument("--h", type=int, default=1200); ap.add_argument("--dpi", type=int, default=240)
 ap.add_argument("--serial", default=""); ap.add_argument("--fps", type=int, default=0); ap.add_argument("--no-verify", action="store_true"); ap.add_argument("--timeout", type=int, default=120); ap.add_argument("--hold", type=int, default=0, help="报告后保持会话 N 秒（便于另开终端 screencap 对照）")

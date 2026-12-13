@@ -50,6 +50,9 @@ class App {
     // frames / bytes 只增不清；win 每秒存一份累计快照，速率取最近 3 s 的滑动平均（补发等突发不会冲高数字，停手后 3 s 内归零）
     this.hud = { frames: 0, bytes: 0, win: [{ t: performance.now(), frames: 0, bytes: 0 }] };
     this.rx = { bytes: 0, frames: 0 };
+    // ?rndr=hjvc（默认，wasm 解码）| webcodecs（&codec=av01.0.04M.08 之类；载荷由 WebCodecs 解码，B 端要用 RNDR=cmd:… 对应的编码器）
+    this.rndr = this.params.get('rndr') || 'hjvc';
+    this.wc = null;
     // cmp 基线：?trace=1 才开（默认 null，零开销）。逐帧记 收到（事件时间）/ 处理开始 / wasm 解码完 / 提交到 canvas，预测画面、输入和 rAF 另记。
     this.trace = this.params.get('trace') === '1' ? { rx: [], pred: [], in: [], raf: [], cur: null } : null;
     if (this.trace) { const lp = (t) => { this.trace.raf.push(t); requestAnimationFrame(lp); }; requestAnimationFrame(lp); }
@@ -149,6 +152,7 @@ class App {
   sendHello(tok) {
     this.retry = 0;
     this.x.hj_init(this.params.get('verify') === '1' ? 1 : 0);
+    if (this.rndr !== 'hjvc') this.x.hj_set_opaque(1);
     this.x.hj_predict(this.cli.predict ? 1 : 0, this.cli.predLat);
     const t = new Uint8Array(32);
     for (let i = 0; i < 32; i++) t[i] = parseInt(tok.substr(2 * i, 2), 16);
@@ -232,9 +236,60 @@ class App {
   onMessage(ev) {
     const t0 = performance.now();
     const u8 = new Uint8Array(ev.data);
-    const fl = this.withBytes(u8, (p, n) => this.x.hj_on_message(p, n));
+    let fl = this.withBytes(u8, (p, n) => this.x.hj_on_message(p, n));
+    if (this.rndr !== 'hjvc' && (fl & FLAGS.FRAME)) {   // 不走 wasm 解码：页面自己解，解完再确认
+      this.opaqueFrame(u8, t0, ev.timeStamp);
+      fl &= ~FLAGS.FRAME;
+    }
     if (this.trace && (fl & FLAGS.FRAME)) this.trace.cur = { ev: ev.timeStamp, t0, dec: performance.now(), fid: (u8[1] | u8[2] << 8 | u8[3] << 16 | u8[4] << 24) >>> 0, bytes: u8.length, o: this.x.hj_pred_origin() };
     this.afterFrame(fl, t0, u8.length);
+  }
+
+  // ?rndr=webcodecs：帧消息 = 1 B 通道 + fid u32 + flags u8 + epoch u32 + origin i64 + 载荷（ivf 里的一帧）
+  opaqueFrame(u8, t0, evT) {
+    const fid = (u8[1] | u8[2] << 8 | u8[3] << 16 | u8[4] << 24) >>> 0;
+    const reset = (u8[5] & 1) !== 0;
+    if (!this.wc || reset) this.wcInit();
+    const key = this.wc.first || reset;
+    this.wc.first = false;
+    this.wc.meta.set(fid, { ev: evT, t0, fid, bytes: u8.length });
+    try {
+      this.wc.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: fid, data: u8.subarray(18) }));
+    } catch (e) { this.status('WebCodecs 解码失败：' + e, true); }
+    this.rx.bytes += u8.length;
+  }
+
+  wcInit() {
+    if (this.wc) { try { this.wc.dec.close(); } catch {} }
+    const codec = this.params.get('codec') || 'av01.0.04M.08';
+    const st = { first: true, meta: new Map(), dec: null };
+    st.dec = new VideoDecoder({
+      output: (frame) => {
+        const m = st.meta.get(frame.timestamp); st.meta.delete(frame.timestamp);
+        const dec = performance.now();
+        this.ctx.drawImage(frame, 0, 0);
+        frame.close();
+        const paint = performance.now();
+        if (this.params.get('verify') === '1') {   // 读回画布像素算帧哈希回报（只在校验轮用：getImageData 本身要几 ms）
+          try {
+            const id = this.ctx.getImageData(0, 0, this.W, this.H);
+            const h = this.withBytes(new Uint8Array(id.data.buffer), (p, n) => this.x.hj_frame_hash_rgba(p, n, this.W));
+            if (m) this.x.hj_send_verify(m.fid, h);
+          } catch (e) { if (this.trace) (this.trace.errs ||= []).push(String(e)); }
+        }
+        this.rx.frames++; this.hud.frames++;
+        if (m) {
+          this.hud.bytes += m.bytes;
+          if (this.trace) this.trace.rx.push({ ev: m.ev, t0: m.t0, dec, paint, fid: m.fid, bytes: m.bytes, direct: 1 });
+          this.x.hj_shown(Math.round(paint) >>> 0, Math.round((paint - m.t0) * 1000));
+        }
+        this.drain();   // 确认 / 校验哈希排空：不等下一条消息（不然确认总晚一帧，B 的背压会多等）
+        const waiters = this.frameWaiters; this.frameWaiters = []; waiters.forEach((f) => f(paint));
+      },
+      error: (e) => this.status('WebCodecs：' + e.message, true),
+    });
+    st.dec.configure({ codec, codedWidth: this.W, codedHeight: this.H, optimizeForLatency: true });
+    this.wc = st;
   }
 
   // 两种传输共用：WS 的二进制帧 / QUIC 的一条消息

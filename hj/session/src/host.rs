@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use hjvc::{Encoder, layer};
+use hjvc::layer;
+use crate::rndr::{self, Rndr};
 use hj_proto::frame as fmsg;
 use hj_proto::*;
 
@@ -25,6 +26,8 @@ pub struct Config {
     pub whitelist: Vec<String>,
     pub fps: u32,
     pub zstd_level: i32,
+    /// 画面编码器：`hjvc`（默认）或 `cmd:<ivf|len32>:<命令>`，见 `rndr.rs`。
+    pub rndr: String,
     pub hist: usize,
     pub sdk: u16,
     pub device: String,
@@ -413,7 +416,7 @@ struct Pump<'a> {
     host: &'a Arc<Host>,
     conn: &'a Arc<Conn>,
     s: &'a Arc<Session>,
-    enc: Encoder,
+    enc: Box<dyn Rndr>,
     fid: u32,
     changed: Option<Instant>,
     /// 下一帧最早可以开始编码的时刻（帧率上限）。按**开始编码**的节拍推进：每取一帧 +1 个间隔，
@@ -490,7 +493,7 @@ impl Pump<'_> {
     }
 
     fn layer_list(&self) -> Vec<LayerInfo> {
-        let snap = self.enc.snapshot();
+        let Some(snap) = self.enc.snapshot() else { return Vec::new() };
         let counts = snap.counts();
         (0..layer::N as u8)
             .map(|l| LayerInfo {
@@ -504,13 +507,11 @@ impl Pump<'_> {
     }
 
     fn refine(&mut self, now: Instant, end: Instant) -> bool {
-        let input = if now >= end {
+        let exact = now >= end;
+        if exact {
             self.changed = None;
-            hjvc::Input::Exact
-        } else {
-            hjvc::Input::Refine
-        };
-        let e = self.enc.enc(input).0;
+        }
+        let e = self.enc.refine(exact);
         self.send(e, 0, now, now)
     }
 
@@ -521,7 +522,7 @@ impl Pump<'_> {
             let res: Result<Res, Failure> = match req.cmd {
                 DebugCmd::List => Ok(Res::LayerList(self.layer_list())),
                 DebugCmd::Quality(q @ (0 | 40 | 60 | 85)) => {
-                    self.enc.set_hint(hjvc::Hint::Param("lossy_q", q as f64));
+                    self.enc.set_lossy_q(q);
                     // 清除可能仍带误差的池与历史引用，切换后每一帧都必须无损。
                     if q == 0 && self.fid != 0 { self.s.resync.store(true, Release); }
                     Ok(Res::Ok)
@@ -543,7 +544,11 @@ impl Host {
         };
         let cfg = hjvc::Config { hist: srv.cfg.hist, zstd_level: srv.cfg.zstd_level,
             xform, delta_lit: delta, jpeg_ok: jpeg, refine_q: 0, ..Default::default() };
-        let enc = Encoder::new(s.w, s.h, cfg);
+        let enc = match rndr::make(&srv.cfg.rndr, s.w, s.h, cfg) {
+            Ok(e) => e,
+            Err(m) => { eprintln!("[hj] rndr 起不来：{m}"); return; }
+        };
+        eprintln!("[hj] rndr = {}", enc.name());
         let interval = Duration::from_micros(1_000_000 / s.fps as u64);
         let mut p = Pump { host: srv, conn, s, enc, fid: 0, changed: None, next_at: Instant::now(), fm: FrameMarks::default(), enc_start: 0, seq: 0 };
         if let Some((d, sc)) = srv.rec_pending.lock().unwrap().take() {
@@ -587,7 +592,7 @@ impl Host {
                     eprintln!("[hj] A 请求整屏重发（已发 {} / 已确认 {}）", s.sent_fid.load(Acquire), s.shown_fid.load(Acquire));
                     s.shown_fid.fetch_max(s.sent_fid.load(Acquire), AcqRel);
                     let t = Instant::now();
-                    let e = p.enc.enc(hjvc::Input::Resync).0;
+                    let e = p.enc.resync();
                     if !p.send(e, 0, t, t) {
                         break;
                     }
@@ -621,8 +626,8 @@ impl Host {
             p.next_at = (p.next_at + interval).max(t_enc + interval / 2);
             (p.fm, p.enc_start) = (fm, srv.marks.now());
             p.seq = seq;
-            p.enc.set_hint(hjvc::Hint::TimeMs(at.duration_since(t_base).as_millis() as u64));
-            let (e, rec) = p.enc.enc(std::mem::take(&mut spare));
+            p.enc.set_time_ms(at.duration_since(t_base).as_millis() as u64);
+            let (e, rec) = p.enc.encode(std::mem::take(&mut spare));
             spare = rec.unwrap_or_default();
             // None（画面还是全黑，没有任何要发的）不消耗“首帧”：下一条有操作的消息仍须清掉上个会话的像素
             let flags = if first && e.is_some() { fmsg::RESET } else { 0 };
