@@ -1,0 +1,46 @@
+diff --git i/hj/daemon/src/Capture.kt w/hj/daemon/src/Capture.kt
+index e2ed581..551e05f 100644
+--- i/hj/daemon/src/Capture.kt
++++ w/hj/daemon/src/Capture.kt
+@@ -2,11 +2,12 @@ package hj
+ 
+ import android.graphics.PixelFormat
+ import android.hardware.display.VirtualDisplay
++import android.hardware.display.VirtualDisplayConfig
+ import android.media.ImageReader
+ import android.os.HandlerThread
+ 
+ /** [Capture] 的实现：DisplayManager 隐藏 API 建虚拟屏 + ImageReader（4 缓冲）；ImageReader 回调在自己的 HandlerThread 上。 */
+-class VirtualDisplayCapture(private val env: ShellEnv, private val a11y: A11y) : Capture {
++class VirtualDisplayCapture(private val env: ShellEnv, private val a11y: A11y, private val expDir: java.io.File? = null) : Capture {
+     private val imgThread = HandlerThread("hj-img").also { it.start() }
+     private var vd: VirtualDisplay? = null
+     private var reader: ImageReader? = null
+@@ -36,7 +37,13 @@ class VirtualDisplayCapture(private val env: ShellEnv, private val a11y: A11y) :
+                 try { val p = img.planes[0]; Native.submit(p.buffer, img.width, img.height, p.rowStride) } finally { img.close() }
+             } catch (e: Throwable) { if (reader === rd) log("抓屏回调出错: $e") }
+         }, android.os.Handler(imgThread.looper))
+-        val d = try { env.dm.createVirtualDisplay("hj", w, h, dpi, r.surface, FLAGS) } catch (e: Throwable) { r.close(); return "创建虚拟屏失败: ${e.cause ?: e}" }
++        // v3 P1 E1（实验开关，决定后收成常量或删掉）：$MM2DIR/vd_hz 存在且 >0 → 用 VirtualDisplayConfig 请求这个刷新率；没有该文件 = 原路径
++        val hz = try { java.io.File(expDir, "vd_hz").readText().trim().toFloat() } catch (e: Exception) { 0f }
++        val d = try {
++            if (hz > 0f) env.dm.createVirtualDisplay(VirtualDisplayConfig.Builder("hj", w, h, dpi).setFlags(FLAGS).setSurface(r.surface).setRequestedRefreshRate(hz).build())
++            else env.dm.createVirtualDisplay("hj", w, h, dpi, r.surface, FLAGS)
++        } catch (e: Throwable) { r.close(); return "创建虚拟屏失败: ${e.cause ?: e}" }
++        if (hz > 0f) log("虚拟屏请求刷新率 $hz Hz")
+         if (d == null) { r.close(); return "createVirtualDisplay 返回 null" }
+         vd = d; reader = r; displayId = d.display.displayId; width = w; height = h
+         val out = sh("am start --display $displayId -f 0x10008000 -n $comp")
+diff --git i/hj/daemon/src/Main.kt w/hj/daemon/src/Main.kt
+index 426062a..aef49c5 100644
+--- i/hj/daemon/src/Main.kt
++++ w/hj/daemon/src/Main.kt
+@@ -32,7 +32,7 @@ fun main(args: Array<String>) {
+     val env = ShellEnv()
+     lateinit var capture: Capture
+     val a11y: A11y = DumpsysA11y { capture.displayId }
+-    capture = VirtualDisplayCapture(env, a11y)
++    capture = VirtualDisplayCapture(env, a11y, dir)
+     val input: Input = ShellInput(env, capture, a11y)
+     val settings: Settings = GlobalSettings(args[1].toInt(), File("/data/local/tmp/hj-settings"))   // 状态目录固定且各实例共用：动画 / 模糊是设备全局设置，实例各存一份会互相把“原值”记成 0（S1 发现）
+     val pf = Platform(capture, input, settings)

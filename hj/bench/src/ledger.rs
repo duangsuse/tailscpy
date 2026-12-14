@@ -108,6 +108,8 @@ pub struct Rec {
     pub copies: u32,
     pub resid_rows: u32,
     pub tm: Tm,
+    /// 本帧每个字面量矩形（x, y, w, h, 字节, 是否守卫补发, 编码），只读导出 lits.tsv
+    pub lits: Vec<([usize; 4], u32, bool, usize)>,
 }
 
 /// 试压候选的累计（确定性）。
@@ -165,6 +167,7 @@ impl Ledger {
         let st = &e.stat;
         let (mut cats, lits, pops) = walk(&e.ops, st.probe.guard_bytes as usize);
         cats[HDR] = 17;
+        let lits_out: Vec<([usize; 4], u32, bool, usize)> = lits.iter().map(|l| (l.rect, l.bytes, l.guard, l.codec)).collect();
         if let Some(c) = self.cands.as_mut() {
             for l in lits.iter().filter(|l| !l.guard && (1..=3).contains(&l.codec)) { c.rect(px, self.w, l.rect, l.codec, &e.ops[l.pay.0..l.pay.0 + l.pay.1]); }
             let rs: Vec<([usize; 4], u32)> = lits.iter().filter(|l| !l.guard && (1..=3).contains(&l.codec)).map(|l| (l.rect, l.pay.1 as u32)).collect();
@@ -220,7 +223,7 @@ impl Ledger {
         let tm = Tm { total: dt_us, diff: st.us_diff, motion: st.us_motion, find: st.us_find, apply: pr.us_apply, pool: pr.us_pool, edge: pr.us_edge, block: pr.us_block,
             resid: st.us_resid, zstd: pr.us_zstd, jpeg: pr.us_jpeg, rects: pr.us_rects, lossy: pr.us_lossy, retain: pr.us_retain, mirror: st.us_mirror, guard: st.us_guard, tb: pr.us_tb, dl: pr.us_dl,
             tables: pr.cell_tables, zstd_n: pr.zstd_n };
-        self.recs.push(Rec { i, t, bytes: msg_len as u32, phase, cats, origin: o, epoch: e.epoch, d, verified, copies: st.copies, resid_rows: st.rows_resid, tm });
+        self.recs.push(Rec { i, t, bytes: msg_len as u32, phase, cats, origin: o, epoch: e.epoch, d, verified, copies: st.copies, resid_rows: st.rows_resid, tm, lits: lits_out });
         // 更新「见过」集合与上一帧真值
         if !self.fast {
             self.remember(px);
@@ -235,7 +238,7 @@ impl Ledger {
         cats[HDR] = 17;
         assert_eq!(cats.iter().sum::<u32>() as usize, msg_len, "字节账不平：修复帧");
         self.settle_bytes[exact as usize] += msg_len as u64;
-        self.recs.push(Rec { i, t, bytes: msg_len as u32, phase: P_SETTLE, cats, origin: e.origin, epoch: e.epoch, d: 0, verified: 0.0, copies: 0, resid_rows: 0, tm: Tm::default() });
+        self.recs.push(Rec { i, t, bytes: msg_len as u32, phase: P_SETTLE, cats, origin: e.origin, epoch: e.epoch, d: 0, verified: 0.0, copies: 0, resid_rows: 0, tm: Tm::default(), lits: Vec::new() });
     }
 
     /// 按本帧操作流更新池镜像：RETAIN 登记上一帧 [y, y+n) 行（编码器在本帧开始时的画面），DROP 删除。
@@ -640,6 +643,12 @@ pub fn write_timing(dir: &str, ls: &[Ledger]) {
         tsv.push('\n');
     } }
     std::fs::write(format!("{dir}/frames.tsv"), tsv).unwrap();
+    // 逐字面量矩形 TSV（只读导出，供“残差落在哪”的离线核对）
+    let mut lt = String::from("scene\tframe\tt_ms\tphase\tx\ty\tw\th\tbytes\tguard\tcodec\n");
+    for l in ls { for r in &l.recs { for (rc, b, g, c) in &r.lits {
+        let _ = writeln!(lt, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", l.name, r.i, r.t, PHASES[r.phase], rc[0], rc[1], rc[2], rc[3], b, *g as u8, c);
+    } } }
+    std::fs::write(format!("{dir}/lits.tsv"), lt).unwrap();
     let js = json!({"frames": tot.len(), "p50_us": pctl(&tot, 0.5), "p90_us": pctl(&tot, 0.9), "p95_us": pctl(&tot, 0.95), "p99_us": pctl(&tot, 0.99), "max_us": tot.iter().max(), "spearman_time_bytes": spearman,
         "slowest10": slow.iter().take(10).map(|(s, r)| json!({"scene": s, "frame": r.i, "phase": PHASES[r.phase], "total_us": r.tm.total, "bytes": r.bytes, "diff": r.tm.diff, "motion": r.tm.motion, "find": r.tm.find, "pool": r.tm.pool, "edge": r.tm.edge, "block": r.tm.block, "resid": r.tm.resid, "zstd": r.tm.zstd, "jpeg": r.tm.jpeg, "mirror": r.tm.mirror, "guard": r.tm.guard, "cell_tables": r.tm.tables})).collect::<Vec<_>>(),
         "overlap_top10": a.intersection(&b).count(), "overlap_top5pct": s5.intersection(&b5).count()});

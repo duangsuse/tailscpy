@@ -1,0 +1,11 @@
+# 离线基线（goal-v3 §2.1，默认档 refine_q=0）— 2026-12-14，HEAD 3eabc6c
+trace: ~/corpus/trace/motorola-motorola-razr-40/InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731（540×1200，148 帧）
+命令: HJ_USEC=1 HJ_PARAMS=refine_q=0 hj-bench --twice --out OUT TRACE（--twice：双跑流哈希不同则退出码 2；本次退出 0）
+
+  µs/帧 平均: 比较+哈希 213 位移段(含find) 961 其中find 427 残差 433 总 4832（镜像 880 守卫 2155）
+InfinityLoop1309.NewPipeEnhanced/drag3s/20261212-164731  148 帧   1184.3 KB  失败 0
+    运动 858.8 KB，最终无损 325.4 KB
+    有损: JPEG 140.8 KB（0 Mpx）守卫补发 35904 px，停稳补发 0 帧 0.0 KB；与真值不同 23063653 px·帧，这些像素 PSNR 25.2 dB
+合计：148 帧（变化 148），1184.3 KB，COPY 帧 83.1%，**0px 失败 0**
+
+report.json: frames=148 changed=148 bytes=1184252 fails=0 hash=3fbb4ebf01d62923 copy_frames=123

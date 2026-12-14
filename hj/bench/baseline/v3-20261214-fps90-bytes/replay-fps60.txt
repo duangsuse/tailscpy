@@ -1,0 +1,5 @@
+InfinityLoop1309.NewPipeEnhanced/drag3s/20261214-104319  209 帧   1414.2 KB  失败 0
+InfinityLoop1309.NewPipeEnhanced/drag3s/20261214-104433  209 帧   1431.3 KB  失败 0
+com.android.settings/drag3s/20261214-104255       861 帧   1434.5 KB  失败 0
+com.android.settings/drag3s/20261214-104409       862 帧   1451.3 KB  失败 0
+合计：2141 帧（变化 2138），5731.3 KB，COPY 帧 34.5%，**0px 失败 0**

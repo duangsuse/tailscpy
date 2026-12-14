@@ -119,6 +119,8 @@ export const installAuto = (app) => {
       }, 3000);
       st.fps = +(fr * 1000 / ms).toFixed(1); st.drag_ms = Math.round(ms); st.drag_frames = fr;
       steps.push(st);
+      // P0：?trace=1 时抬手后多留一段，让 1 s 后的 Exact 修复帧落进逐帧记录（?tail=毫秒，默认 2200）
+      if (app.trace) { st.up_t = performance.now(); await sleep(+(app.params.get('tail') || 2200)); }
     } else if (kind === 'watch') {
       // 只看流：不注入输入，等 watch 毫秒（默认 8000）。用来测 B 端回放（REPLAY=…）时各 rndr 的浏览器端解码 / 上传
       await sleep(+(app.params.get('watch') || 8000));
