@@ -14,6 +14,8 @@ CORPUS = os.path.expanduser(os.environ.get("CORPUS", "~/corpus/trace"))
 WORK = os.path.expanduser(os.environ.get("CMPWORK", "~/.cache/mm2/tmp/cmpcodecs"))
 RESULTS = f"{WORK}/results.json"
 
+VVENC = os.path.expanduser("~/.cache/mm2/vvc/bin/vvencapp")   # 源码编译（fraunhoferhhi/vvenc、vvdec），用户目录，不在 PATH
+VVDEC = os.path.expanduser("~/.cache/mm2/src/vvdec/bin/release-static/vvdecapp")
 RAW_IN = "ffmpeg -v error -f rawvideo -pix_fmt {FMT} -s {W}x{H} -r 30 -i -"   # FMT 按方案取：编码器原生吃什么就喂什么，省掉 ffmpeg 里的格式转换（rgba 是默认）
 RAW_OUT = "ffmpeg -v error {DECIN} -f rawvideo -pix_fmt {FMT} -"
 X = lambda grp, label, enc, dec, ext, **kw: dict(grp=grp, label=label, enc=enc, dec=dec, ext=ext, **kw)
@@ -54,6 +56,8 @@ CODECS = {
     "x264-420-crf23":  X("lossy", "x264 4:2:0 crf23 zerolatency", RAW_IN + " -c:v libx264 -pix_fmt yuv420p -preset veryfast -tune zerolatency -crf 23 -threads 1 -f h264 {OUT}", RAW_OUT, "h264", dec_in="-f h264 -i {IN}"),
     "x265-420-crf22":  X("lossy", "x265 4:2:0 crf22 veryfast", RAW_IN + " -c:v libx265 -pix_fmt yuv420p -preset veryfast -crf 22 -x265-params frame-threads=1:pools=1:log-level=error -f hevc {OUT}", RAW_OUT, "hevc", dec_in="-f hevc -i {IN}"),
     "svtav1-420-crf30": X("lossy", "SVT-AV1 4:2:0 crf30 preset8", RAW_IN + " -c:v libsvtav1 -pix_fmt yuv420p -preset 8 -crf 30 -svtav1-params lp=1 -f ivf {OUT}", RAW_OUT, "ivf", dec_in="-f ivf -i {IN}"),
+    "vvc-420-qp27": X("lossy", "VVC（vvenc faster）4:2:0 qp27", RAW_IN + " -pix_fmt yuv420p -f rawvideo - | " + VVENC + " -i - -s {W}x{H} -r 30 --preset faster -q 27 -t 1 -o {OUT} > /dev/null 2>&1", "{VVDEC} -b {IN} -o - 2>/dev/null | ffmpeg -v error -f rawvideo -pix_fmt yuv420p10le -s {W}x{H} -i - -f rawvideo -pix_fmt {FMT} -", "vvc", dec_in="", dec_null="{VVDEC} -b {IN} -o /dev/null > /dev/null 2>&1"),
+    "vvc-420-qp22": X("lossy", "VVC（vvenc faster）4:2:0 qp22", RAW_IN + " -pix_fmt yuv420p -f rawvideo - | " + VVENC + " -i - -s {W}x{H} -r 30 --preset faster -q 22 -t 1 -o {OUT} > /dev/null 2>&1", "{VVDEC} -b {IN} -o - 2>/dev/null | ffmpeg -v error -f rawvideo -pix_fmt yuv420p10le -s {W}x{H} -i - -f rawvideo -pix_fmt {FMT} -", "vvc", dec_in="", dec_null="{VVDEC} -b {IN} -o /dev/null > /dev/null 2>&1"),
     "h264-nvenc-cq23": X("lossy", "NVENC H.264 cq23（GPU 硬件）", RAW_IN + " -c:v h264_nvenc -pix_fmt yuv420p -preset p4 -tune ll -rc vbr -cq 23 -b:v 0 -f h264 {OUT}", RAW_OUT, "h264", dec_in="-f h264 -i {IN}"),
 }
 
@@ -85,9 +89,9 @@ def run_external(c, t, tag):
     if enc.returncode != 0 or not os.path.exists(out): return dict(error=f"enc rc={enc.returncode}: {err}")
     size = os.path.getsize(out)
     # 解码耗时：只解不转（-f null），与校验那一遍分开测
-    dt = sh("ffmpeg -v error {} -f null -".format(c["dec_in"].format(IN=out)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    dt = sh(c["dec_null"].format(IN=out, VVDEC=VVDEC) if "dec_null" in c else "ffmpeg -v error {} -f null -".format(c["dec_in"].format(IN=out)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     dec_cpu = wait4(dt)
-    dec = sh(c["dec"].format(DECIN=c["dec_in"].format(IN=out), FMT=fmt), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    dec = sh(c["dec"].format(DECIN=c["dec_in"].format(IN=out), FMT=fmt, W=t["w"], H=t["h"], IN=out, VVDEC=VVDEC), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     ver = sh([BENCH, "--verify-raw", t["dir"], "--stride", str(stride), "--raw-fmt", fmt], stdin=dec.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     dec.stdout.close()
     vout = ver.stdout.read().decode(); wait4(dec); ver.wait(); os.remove(out)
@@ -118,7 +122,9 @@ def task(cid, t):
     r["wall_s"] = round(time.time() - t0, 1)
     return cid, t["name"], r
 
-def load(): return json.load(open(RESULTS)) if os.path.exists(RESULTS) else {}
+def load(path=None):
+    path = path or RESULTS
+    return json.load(open(path)) if os.path.exists(path) else {}
 
 def cmd_run(a):
     os.makedirs(WORK, exist_ok=True)
@@ -194,9 +200,49 @@ def cmd_timing(a):
     print("\n".join(out))
     if a.out: open(a.out, "w").write("\n".join(out) + "\n")
 
+def cmd_readme(a):
+    """类似 hjvc/README.md 里 x264 对比的小表：行 = 应用，列 = 方案。带宽用全语料；耗时用串行轮（drag3s）。"""
+    res = load(); ser = load(os.path.expanduser("~/.cache/mm2/tmp/cmpcodecs-serial/results.json")); ts = traces("all")
+    apps = []
+    for t in ts:
+        if t["app"] not in apps: apps.append(t["app"])
+    BW = [("x264 RGB 无损 medium", "x264rgb-medium"), ("x264 RGB 无损 veryfast", "x264rgb-veryfast"), ("x265 无损 medium", "x265-medium"), ("AV1 无损 + 屏幕工具（慢档）", "av1-screen"), ("AV1 无损实时档", "av1-rt8-screen"), ("**活镜全无损**", "hjvc-q0"), ("**活镜默认配置**", "hjvc-q60")]
+    def per_app(r, cid):
+        out = {x: 0.0 for x in apps}
+        for t in ts:
+            v = r.get(f"{cid}|{t['name']}")
+            if not v or "error" in v: return None
+            out[t["app"]] += v["bytes"] * v.get("stride", 1)
+        return out
+    cols = [(n, per_app(res, c)) for n, c in BW]
+    L = ["**带宽（MB，全语料 16 条 trace 合计，像素精确）**", "", "| App | " + " | ".join(n for n, _ in cols) + " |", "|---|" + "---:|" * len(cols)]
+    for x in apps: L.append(f"| {x} | " + " | ".join("—" if v is None else f"{v[x] / 1e6:.2f}" for _, v in cols) + " |")
+    L.append("| **合计** | " + " | ".join("—" if v is None else f"**{sum(v.values()) / 1e6:.2f}**" for _, v in cols) + " |")
+    L.append("| 相对活镜全无损 | " + " | ".join("—" if v is None else f"{sum(v.values()) / sum(cols[5][1].values()):.2f}×" for _, v in cols) + " |")
+    TM = [("**活镜全无损**", "hjvc-q0"), ("**活镜默认**", "hjvc-q60"), ("x264 RGB veryfast", "x264rgb-veryfast"), ("x264 RGB medium", "x264rgb-medium"), ("x265 无损 medium", "x265-medium"), ("AV1 屏幕工具（慢档）", "av1-screen"), ("AV1 实时档", "av1-rt8-screen")]
+    def ms(cid, app, kind):
+        v = [r for k, r in ser.items() if k.split("|")[0] == cid and f"/{app}" not in "" and r and "error" not in r and k.split("|")[1].split("/")[0].split(".")[-1] == app]
+        if not v: return None
+        return sum(r[kind] for r in v) / sum(r["frames"] for r in v) * 1e3
+    for title, kind in (("编码 CPU（ms/帧，串行，drag3s，桌面 i7-14650HX 单线程；不是手机）", "enc_cpu_s"), ("解码 CPU（ms/帧，串行；活镜是原生 Rust，其余是 `ffmpeg -f null`）", "dec_cpu_s")):
+        L += ["", f"**{title}**", "", "| App | " + " | ".join(n for n, _ in TM) + " |", "|---|" + "---:|" * len(TM)]
+        for x in apps: L.append(f"| {x} | " + " | ".join("—" if ms(c, x, kind) is None else f"{ms(c, x, kind):.2f}" for _, c in TM) + " |")
+    LS = [("x264 4:2:0 crf18", "x264-420-crf18"), ("x264 4:2:0 crf23", "x264-420-crf23"), ("x265 4:2:0 crf22", "x265-420-crf22"), ("SVT-AV1 crf30", "svtav1-420-crf30"), ("VVC vvenc qp22", "vvc-420-qp22"), ("VVC vvenc qp27", "vvc-420-qp27"), ("NVENC H.264 cq23", "h264-nvenc-cq23")]
+    cl = [(n, per_app(res, c), c) for n, c in LS]
+    L += ["", "**有损 / 硬件视频（MB 与 PSNR，4:2:0，非像素精确；对照活镜全无损）**", "", "| App | " + " | ".join(n for n, _, _ in cl) + " | 活镜全无损 |", "|---|" + "---:|" * (len(cl) + 1)]
+    for x in apps: L.append(f"| {x} | " + " | ".join("—" if v is None else f"{v[x] / 1e6:.2f}" for _, v, _ in cl) + f" | {cols[5][1][x] / 1e6:.2f} |")
+    L.append("| **合计** | " + " | ".join("—" if v is None else f"**{sum(v.values()) / 1e6:.2f}**" for _, v, _ in cl) + f" | **{sum(cols[5][1].values()) / 1e6:.2f}** |")
+    def psnr(c):
+        v = [r["psnr_mean"] for k, r in res.items() if k.split("|")[0] == c and "error" not in r]
+        return sum(v) / len(v) if v else None
+    L.append("| PSNR dB | " + " | ".join("—" if psnr(c) is None else f"{psnr(c):.1f}" for _, _, c in cl) + " | ∞（0px） |")
+    out = "\n".join(L); print(out)
+    if a.out: open(a.out, "w").write(out + "\n")
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="cmd", required=True)
     r = sp.add_parser("run"); r.add_argument("--subset", default="all"); r.add_argument("--codecs", default=""); r.add_argument("--jobs", type=int, default=6)
     t = sp.add_parser("table"); t.add_argument("--out", default="")
     m = sp.add_parser("timing"); m.add_argument("--out", default="")
-    a = ap.parse_args(); {"run": cmd_run, "table": cmd_table, "timing": cmd_timing}[a.cmd](a)
+    rd = sp.add_parser("readme"); rd.add_argument("--out", default="")
+    a = ap.parse_args(); {"run": cmd_run, "table": cmd_table, "timing": cmd_timing, "readme": cmd_readme}[a.cmd](a)

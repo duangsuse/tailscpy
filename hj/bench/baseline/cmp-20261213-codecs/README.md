@@ -1,4 +1,4 @@
-# cmp · 编码方案对照（2026-12-13，第二轮）
+# cmp · 编码方案对照（2026-12-13，第二轮：外部编码器 + rndr 抽象）
 
 同一批 trace 帧流（16 条、4 个应用、5314 帧、540×1200）上，把活镜 hjvc 和「调包」来的外部编码器、以及 goal-cmp 里列的候选表示 / 压缩器放在同一口径下比：**字节、编码 / 解码 CPU、是否像素精确**。外部编码器全部是命令行进程（ffmpeg / libaom / x264 / x265 / SVT-AV1 / NVENC），不改一行它们的代码。
 
@@ -10,10 +10,54 @@
 |---|---|
 | 像素精确里谁最省 | **活镜 33.3 MB（Q0）/ 27.7 MB（Q60 + Exact）**。外部最好的是 AV1 无损 + 屏幕内容工具 **66.3 MB（2.0×）**，x264 RGB 无损 medium 125.5 MB（3.8×），x265 无损 237 MB（7.1×），无运动补偿的"脏区 + zstd3" 468 MB（14×） |
 | 编码 CPU（串行、drag3s，ms/帧） | 活镜 0.9–1.4；x264 RGB 5–7；x265 17；AV1 屏幕工具 **55**；活镜是外部方案的 **6–60 分之一** |
-| 有损 / 硬件视频 | SVT-AV1 crf30 **14.4 MB（0.43×，PSNR 43.4 dB）**；x264 crf23 23.9 MB（38.8 dB）；**NVENC 39.6 MB（42.6 dB，反而比活镜无损多）**。不像素精确，不进无损排名 |
+| 有损 / 硬件视频 | **VVC（vvenc）qp22 12.7 MB（0.38×，43.3 dB）**；SVT-AV1 crf30 14.4 MB（0.43×，43.4 dB）；x264 crf23 23.9 MB（38.8 dB）；**NVENC 39.6 MB（42.6 dB，反而比活镜无损多）**。VVC 编码 ~40 ms/帧、解码 ~16 ms/帧（活镜 0.3 ms）。不像素精确，不进无损排名 |
 | 最便宜的一刀 | **换 zstd 级别**：端到端 3→7 级 Q60 **−4.2%**（Q0 −3.7%），编码 CPU +20%；9 级 −4.5%（+42%）；12 级 −7.9%（+127%）。无需改码流、解码端不变 |
 | 新表示的上限 | 每个残差矩形在「现有 / 平面化 / YCoCg-R / 水平·纵向差分 / MED / 调色板」里挑最小：**上限 4.1%**（不计选择器开销，ACT 回绕偏乐观）。IBC（同帧已重建区精确重复）**上界 5.8%**（不计向量开销）。两者重叠，不可相加 |
 | 要避开的 | LZ4：残差上字节 **+37%**，压缩只快 2×（压缩只占编码约 8%）。整帧图像格式（PNG / WebP / JXL / AV1 帧内）都是活镜的 12–29 倍 |
+
+## 类似 `hjvc/README.md` 里 x264 对比的小表
+
+行 = 应用（各 4 个场景合计），列 = 方案。带宽是全语料；耗时是**串行**、drag3s、桌面单线程（不是手机）。完整表与每条 trace 的原始数据见后文与 `codec-results.json`。
+
+**带宽（MB，全语料 16 条 trace 合计，像素精确）**
+
+| App | x264 RGB 无损 medium | x264 RGB 无损 veryfast | x265 无损 medium | AV1 无损 + 屏幕工具（慢档） | AV1 无损实时档 | **活镜全无损** | **活镜默认配置** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| NewPipeEnhanced | 50.24 | 55.95 | 92.14 | 31.60 | 34.95 | 15.44 | 10.04 |
+| libchecker | 25.50 | 32.56 | 54.17 | 12.26 | 13.52 | 3.37 | 3.37 |
+| settings | 27.86 | 32.01 | 43.70 | 11.38 | 10.69 | 5.14 | 5.14 |
+| activitylauncher | 21.91 | 27.81 | 46.75 | 11.04 | 14.92 | 9.31 | 9.16 |
+| **合计** | **125.51** | **148.33** | **236.75** | **66.27** | **74.09** | **33.26** | **27.70** |
+| 相对活镜全无损 | 3.77× | 4.46× | 7.12× | 1.99× | 2.23× | 1.00× | 0.83× |
+
+**编码 CPU（ms/帧，串行，drag3s，桌面 i7-14650HX 单线程；不是手机）**
+
+| App | **活镜全无损** | **活镜默认** | x264 RGB veryfast | x264 RGB medium | x265 无损 medium | AV1 屏幕工具（慢档） | AV1 实时档 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| NewPipeEnhanced | 1.21 | 4.19 | 6.29 | 11.73 | 20.97 | 100.04 | 17.54 |
+| libchecker | 1.67 | 1.81 | 6.05 | 8.78 | 22.20 | 77.36 | 15.93 |
+| settings | 0.45 | 0.49 | 4.87 | 6.05 | 14.42 | 37.61 | 10.67 |
+| activitylauncher | 2.43 | 3.57 | 6.29 | 9.26 | 25.36 | 87.36 | 16.71 |
+
+**解码 CPU（ms/帧，串行；活镜是原生 Rust，其余是 `ffmpeg -f null`）**
+
+| App | **活镜全无损** | **活镜默认** | x264 RGB veryfast | x264 RGB medium | x265 无损 medium | AV1 屏幕工具（慢档） | AV1 实时档 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| NewPipeEnhanced | 0.48 | 0.68 | 3.60 | 2.79 | 3.32 | 4.31 | 3.77 |
+| libchecker | 0.54 | 0.53 | 2.73 | 2.74 | 2.55 | 3.50 | 3.52 |
+| settings | 0.23 | 0.25 | 1.97 | 2.21 | 2.79 | 1.63 | 1.47 |
+| activitylauncher | 0.62 | 0.64 | 2.66 | 3.16 | 3.26 | 3.61 | 4.56 |
+
+**有损 / 硬件视频（MB 与 PSNR，4:2:0，非像素精确；对照活镜全无损）**
+
+| App | x264 4:2:0 crf18 | x264 4:2:0 crf23 | x265 4:2:0 crf22 | SVT-AV1 crf30 | VVC vvenc qp22 | VVC vvenc qp27 | NVENC H.264 cq23 | 活镜全无损 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| NewPipeEnhanced | 10.80 | 7.53 | 15.34 | 6.43 | 4.89 | 3.29 | 12.43 | 15.44 |
+| libchecker | 7.97 | 5.94 | 11.69 | 2.91 | 2.22 | 1.71 | 10.49 | 3.37 |
+| settings | 7.32 | 5.58 | 9.45 | 2.66 | 3.81 | 3.07 | 8.80 | 5.14 |
+| activitylauncher | 6.48 | 4.87 | 10.47 | 2.39 | 1.76 | 1.35 | 7.91 | 9.31 |
+| **合计** | **32.56** | **23.92** | **46.94** | **14.39** | **12.68** | **9.42** | **39.64** | **33.26** |
+| PSNR dB | 41.2 | 38.8 | 40.2 | 43.4 | 43.3 | 40.8 | 42.6 | ∞（0px） |
 
 ![像素精确方案总字节](charts/bytes-exact.png)
 
@@ -46,6 +90,8 @@
 | AV1 无损 + 屏幕内容工具（Palette + IntraBC） | 31.60 | 12.26 | 11.38 | 11.04 | **66.27** | 1.99× | 95.89 | 3.37 | 0 |
 | AV1 屏幕内容，关 Palette（只留 IntraBC） | 31.45 | 12.30 | 11.26 | 11.56 | **66.56** | 2.00× | 91.44 | 3.37 | 0 |
 | AV1 屏幕内容，关 IntraBC（只留 Palette） | 31.60 | 12.26 | 11.38 | 11.04 | **66.27** | 1.99× | 97.33 | 3.47 | 0 |
+| AV1 无损实时档 cpu-used 8 + 屏幕内容工具 | 34.95 | 13.52 | 10.69 | 14.92 | **74.09** | 2.23× | 22.10 | 4.46 | 0 |
+| AV1 无损实时档 cpu-used 5 + 屏幕内容工具 | 113.41 | 48.45 | 34.40 | 40.21 | **236.47** | 7.11× | 85.62 | 6.03 | 0 |
 | FFV1（纯帧内无损视频，参照） | 306.48 | 81.08 | 206.08 | 85.96 | **679.59** | 20.44× | 14.18 | 11.07 | 0 |
 
 ![分应用总字节](charts/bytes-by-app.png)
@@ -68,11 +114,13 @@
 | x265 无损 medium（HEVC，无 SCC 工具） | 4 | 5,948 | 17.24 | 2.88 |
 | AV1 无损（libaom，默认内容，无屏幕工具） | 4 | 9,042 | 38.43 | 2.43 |
 | AV1 无损 + 屏幕内容工具（Palette + IntraBC） | 4 | 5,531 | 55.29 | 2.39 |
+| AV1 无损实时档 cpu-used 8 + 屏幕内容工具 | 4 | 7,599 | 12.77 | 2.31 |
 | FFV1（纯帧内无损视频，参照） | 4 | 121,164 | 8.83 | 8.79 |
 | x264 4:2:0 crf23 zerolatency | 4 | 1,361 | 4.68 | 1.17 |
 | SVT-AV1 4:2:0 crf30 preset8 | 4 | 1,563 | 9.40 | 2.03 |
+| VVC（vvenc faster）4:2:0 qp27 | 4 | 981 | 39.55 | 16.52 |
+| VVC（vvenc faster）4:2:0 qp22 | 4 | 1,259 | 41.30 | 15.53 |
 | NVENC H.264 cq23（GPU 硬件） | 4 | 2,318 | 4.36 | 1.25 |
-
 
 ## 3. 整帧独立的图像格式与 AV1 帧内工具（抽样估算）
 
@@ -100,11 +148,13 @@
 | x264 4:2:0 crf23 zerolatency | 7.53 | 5.94 | 5.58 | 4.87 | **23.92** | 0.72× | 13.57 | 2.10 | 38.8 |
 | x265 4:2:0 crf22 veryfast | 15.34 | 11.69 | 9.45 | 10.47 | **46.94** | 1.41× | 31.57 | 3.54 | 40.2 |
 | SVT-AV1 4:2:0 crf30 preset8 | 6.43 | 2.91 | 2.66 | 2.39 | **14.39** | 0.43× | 21.80 | 2.33 | 43.4 |
+| VVC（vvenc faster）4:2:0 qp27 | 3.29 | 1.71 | 3.07 | 1.35 | **9.42** | 0.28× | 83.21 | 16.62 | 40.8 |
+| VVC（vvenc faster）4:2:0 qp22 | 4.89 | 2.22 | 3.81 | 1.76 | **12.68** | 0.38× | 88.64 | 16.14 | 43.3 |
 | NVENC H.264 cq23（GPU 硬件） | 12.43 | 10.49 | 8.80 | 7.91 | **39.64** | 1.19× | 9.10 | 2.49 | 42.6 |
 
 ![有损与硬件视频](charts/lossy.png)
 
-- 4:2:0 有损下 **SVT-AV1 只要活镜无损的 43%**，x264 crf23 要 72%。但 PSNR 38–43 dB 且色度降采样，文字边缘会糊——是另一档质量，不是"同画质"。
+- 4:2:0 有损下 **VVC qp22 只要活镜无损的 38%、同 PSNR（43.3 dB）比 SVT-AV1 再小 12%**，SVT-AV1 43%，x264 crf23 72%（38.8 dB）。VVC 的代价是 CPU：编码 ~40 ms/帧、解码 ~16 ms/帧（vvdec，串行）——手机端解码和浏览器里都没有现成实现，只作字节参照。但 PSNR 38–43 dB 且色度降采样，文字边缘会糊——是另一档质量，不是"同画质"。
 - **NVENC（硬件）39.6 MB 比活镜无损还大**：硬件编码器在低延迟档位上给的是码率稳定而不是压缩效率。scrcpy 路线的手机 MediaCodec 与此类似，但本轮没有测手机硬件编码、端到端延迟和浏览器 WebCodecs 解码。
 
 ## 5. 同一批真实残差：候选表示 / 压缩器 / IBC（离线，全无损档）
@@ -159,7 +209,8 @@
 | 12 | 30,950,772 | −6.93% | 25,514,648 | −7.90% | 2.52 | +127% |
 
 - 解码端不受级别影响（同一种 zstd 帧），但 ruzstd 在 wasm 里的窗口 / 内存上限、手机上的编码耗时都**没测**；桌面上 7 级每帧多 0.23 ms，手机按 6× 估约 1.4 ms，会吃掉第一轮里 drag3s 的余量（手机 enc P99 已有 17–21 ms），所以要真机 A/B，不能直接上。
-- **停稳 Exact / 首帧 / 换页**占总字节约 16.5%，没有时延压力，可以单独用高级别（19 级压缩器替换 −11.8%）；估算只值总字节的 ~2%，没单独测。
+- **按帧类型分级已测，收益小，已撤回**：只给停稳后的 Refine / Exact 修复帧用高级别（`zstd_level_settle`，实现后撤销）：3 级基础 + 12 / 19 级 = +0.04% / −0.11%，7 级基础 + 19 级 = −0.19%（修复帧里多是照片 / xform 数据，压不动）。首帧 / 换页帧用 19 级能多省 1.3–1.8%，但 19 级每个矩形要 ~1.3 ms（桌面），首屏 / 换页延迟会加几百毫秒，不值。**所以只剩"提高基础级别"这一条路。**
+- **真机 A/B（5 对交替，drag3s）**，见 [`../cmp-20261213-zstd-ab/`](../cmp-20261213-zstd-ab/README.md)：zstd 7 每帧字节 −6~9%；手机编码 P50 +0.4~0.7 ms、**Settings P95 +1.5 ms（范围不重叠，可复现）**；用户可见的更新（提交率、间隔 P95 / P99、>1.5T 占比）无可分辨变化。按 goal-cmp 字面（编码 P95 不得可复现退化）7 级不过线，按"用户可见"口径过线——要不要放行是决策。
 
 ![候选表示与 zstd 级别](charts/candidates.png)
 
@@ -175,31 +226,62 @@
 | scrcpy / 硬件视频 | x264 / x265 / SVT-AV1 / NVENC 4:2:0 有损 | 14–47 MB，PSNR 38–43 dB | 手机 MediaCodec、端到端延迟、浏览器 WebCodecs 解码、色度降采样的文字观感 |
 | LZ4 快速流 | 残差上换 LZ4；"脏区 + LZ4" | 残差 +37% 字节，压缩快 2× 但只占编码 ~8% | 解码速度（wasm lz4 对 ruzstd）、按块大小分档的端到端得失 |
 | §4 依赖 | zstd 级别 3–12、deflate、lz4_flex | 7 级 −4.2% / +21% CPU | 缓冲复用、ruzstd 替换、wasm 体积 / 启动 / 峰值内存、Android arm64 构建 |
-| 外部对照（HM+SCM / VTM / libaom） | 只有 libaom（经 ffmpeg）+ x264 / x265 / SVT-AV1 | 见 §2 | **VVC（vvenc）、HM+SCM 没装**；libaom 只测了 cpu-used 6（全语料）和 2（抽样） |
-| hjvc 内候选 A / B / C / D | 只测了前提和上界 | A：逐格建表是常态（第一轮）；B：上限 4.1%；C：整行字典 ≤ 1.0%，IBC 上界 5.8% | **都没有实现**；没有 A/B 对照 |
+| 外部对照（HM+SCM / VTM / libaom） | libaom（经 ffmpeg）、x264 / x265 / SVT-AV1，**VVC（vvenc / vvdec 源码编译，用户目录）** | 见 §2、§4 | vvenc 只有 4:2:0 有损，**没有无损 / 4:4:4 / SCC 工具（Palette、IBC、ACT）**，VVC 的屏幕内容工具没测到；**HM+SCM 没编译**；libaom 只测了 cpu-used 6 / 8 / 5（全语料）和 2（抽样） |
+| hjvc 内候选 A / B / C / D | 只测了前提和上界 | A：逐格建表是常态（第一轮）；B：上限 4.1%；C：整行字典 ≤ 1.0%，IBC 上界 5.8% | **A 已定要做（窄邻域位移搜索），尚未实现**；B、C 按决策不做；D 里的压缩器分级已测并撤回（§5.3），zstd 级别已做真机 A/B |
 
-## 7. 把编码 / 解码抽象成可替换的 `rndr`（草案，待决策）
+## 7. 编码 / 解码抽象成可替换的 `rndr`（已实现；手机上仍只有 hjvc）
 
-现状：宿主 `hj/session/src/host.rs` 直接持有 `hjvc::Encoder`（`enc` / `set_hint` / `refine` 与 Exact 调度 / 统计），查看端 `hj/viewer/src/lib.rs` 直接持有 `hjvc::Decoder`（`dec` / `dirty` / `hash` / `fb`）。接口面很窄，抽象成本主要在三处：**统计字段**（`FrameStat` 是 hjvc 专有）、**精修 / Exact 调度**（只有 hjvc 有）、**0px 校验哈希**（A 端对帧缓冲算哈希，要求解码结果落在 wasm 内存里）。
+**宿主**：`hj/session/src/rndr.rs` 的 `Rndr` trait（`encode` / `resync` / `refine` / `set_time_ms` / `pool_stats` / `snapshot`），宿主编码线程只认它。两个实现：
 
-草案：
+- `hjvc`（默认）：薄封装，**行为与抽象之前逐字节相同**（`cargo test --workspace` 61 个、`./check.sh` 免真机回归、第一轮基线 `report.json` 均不变）。
+- `cmd:<ivf|len32>:<命令>`：把满帧（RGBA）写进子进程 stdin，从 stdout 读回封包（`ivf` = libaom / libvpx / SVT-AV1 的 ivf 流，`len32` = u32 长度前缀）；命令里 `{W}` `{H}` 换成会话尺寸。**外部编码器就是一条 ffmpeg 命令**，不改它们的代码；A 请求整屏重发时重启子进程（新流从关键帧开始）。
 
-```rust
-// hj/session/src/rndr.rs
-pub trait Rndr: Send {
-    fn name(&self) -> &'static str;                       // "hjvc" | "cmd:ffmpeg-av1" …
-    fn encode(&mut self, px: Vec<u32>, t_ms: u64) -> (Option<Packet>, Option<Vec<u32>>);
-    fn resync(&mut self) -> Option<Packet>;               // 失步 → 整屏
-    fn settle(&mut self, exact: bool) -> Option<Packet>;  // 静止精修；无此概念的实现返回 None
-    fn stats(&self) -> Option<&hjvc::FrameStat> { None }  // hjvc 专有，其它实现不提供
-}
+**查看端**：`?rndr=hjvc`（默认，wasm 解码，0px 校验）｜`?rndr=webcodecs&codec=<编码串>`（wasm 进 opaque 模式只记账，页面用 `VideoDecoder` 解、`drawImage` 上屏，解完再 `hj_shown` 确认；两端靠 URL 与 `RNDR` 环境变量对应，握手里没有协商）。`?verify=1` 时页面读回画布像素，由 wasm 算与 B 同口径的帧哈希回报，宿主 `Cmd` 记下每帧源图哈希按先进先出配对（`RNDR_VERIFY=1`）——**外部无损编码器在真的浏览器里也能做 0px 校验**。
+
+**回放宿主**：`mock_b` 加了 `REPLAY=<trace 目录>`（`hj-bench --emit` 吐帧，按 `REPLAY_FPS` 循环推送）+ `RNDR=`，所以同一条 trace 可以经任意 rndr 走完 *B 编码 → WebSocket → 真的查看器页面（无头 Chrome）*；`bench/cmp_rndr.py` 一条命令跑一组。手机上没有 ffmpeg，所以 `cmd:` 只在 PC 侧回放宿主跑；**真机不接外部编码器**。
+
+```sh
+RNDR='cmd:ivf:ffmpeg -v error -f rawvideo -pix_fmt rgba -s {W}x{H} -r 60 -i - -c:v libaom-av1 -pix_fmt gbrp -usage realtime -cpu-used 8 -lag-in-frames 0 -g 9999 -aom-params lossless=1:tune-content=screen -f ivf -flush_packets 1 -' \
+REPLAY=~/corpus/trace/…/drag3s/… mock_b 18099 viewer/web      # 页面：…&rndr=webcodecs&codec=av01.1.04M.08
+python3 bench/cmp_rndr.py [--verify] [--trace DIR] [--watch 10000]   # hjvc / SVT-AV1 / VP9 / libaom 4:4:4 无损
 ```
 
-- 宿主 `RNDR=hjvc ./dev.sh`（默认，行为不变）；`RNDR=cmd:<脚本>` 把满帧写进子进程 stdin、读回带长度的包（脚本里就是 `ffmpeg … -f ivf -`）。
-- 查看端 `?rndr=hjvc`（wasm，默认）｜`webcodecs`（`VideoDecoder`：h264 / vp9 / av1）｜`image`（`createImageBitmap`：png / webp）。握手里带上 `rndr` 名，两端不一致直接报错。
-- **手机上没有 ffmpeg**，所以 `cmd:` 适配器只能跑在 PC 侧的回放宿主（把 trace 或抓到的原始帧喂进去），用来测浏览器端解码、上传与显示；手机真机仍只跑 hjvc。
+### 浏览器端结果（回放 30 fps，10 s；无头 Chrome，PC，没有手机）
 
-**还没动产品代码**，等你定范围（见下方决策）。
+Settings drag3s：
+
+| rndr | 页面收帧 | 帧/s | 平均字节/帧 | B 编码 ms P50 / P95 | 浏览器解码 ms P50 / P95 | 上传(drawImage/putImageData) ms P50 / P95 | 0px 校验 ok/坏/丢 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| hjvc | 483 | 30.1 | 2217 | 0.72 / 4.29 | 0.6 / 1.3 | 0.4 / 0.9 | [0, 0, 0] |
+| av1-svt-420 | 480 | 30.0 | 887 | 1.56 / 3.07 | 0.9 / 1.8 | 2.2 / 3.8 | —（未校验） |
+| vp9-420 | 480 | 30.0 | 973 | 1.95 / 3.37 | 0.7 / 1.3 | 2.2 / 3.2 | —（未校验） |
+| av1-aom-444-lossless | 473 | 30.0 | 2689 | 1.39 / 2.46 | 1.4 / 2.4 | 1.9 / 2.6 | —（未校验） |
+
+NewPipe drag3s（照片多；活镜是默认档，照片走运动 JPEG）：
+
+| rndr | 页面收帧 | 帧/s | 平均字节/帧 | B 编码 ms P50 / P95 | 浏览器解码 ms P50 / P95 | 上传(drawImage/putImageData) ms P50 / P95 | 0px 校验 ok/坏/丢 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| hjvc | 475 | 29.8 | 4202 | 4.77 / 6.6 | 0.7 / 1.2 | 0.5 / 1.2 | [0, 0, 0] |
+| av1-svt-420 | 474 | 29.7 | 8531 | 1.33 / 2.33 | 1.3 / 2.9 | 2.0 / 2.9 | —（未校验） |
+| vp9-420 | 473 | 29.6 | 5767 | 1.86 / 3.26 | 1.2 / 2.4 | 2.3 / 3.5 | —（未校验） |
+| av1-aom-444-lossless | 460 | 29.1 | 22934 | 1.33 / 2.3 | 2.4 / 4.7 | 2.0 / 3.0 | —（未校验） |
+
+像素精确校验（页面读回画布像素 → 帧哈希 → B 比对，8 s）：
+
+| rndr | 页面收帧 | 帧/s | 平均字节/帧 | B 编码 ms P50 / P95 | 浏览器解码 ms P50 / P95 | 上传(drawImage/putImageData) ms P50 / P95 | 0px 校验 ok/坏/丢 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| hjvc | 423 | 30.1 | 2445 | 0.47 / 2.62 | 0.7 / 1.3 | 0.3 / 0.7 | [430, 0, 0] |
+| av1-svt-420 | 419 | 30.0 | 1037 | 1.48 / 2.73 | 0.8 / 1.7 | 2.0 / 3.1 | [0, 421, 0] |
+| vp9-420 | 421 | 30.0 | 1092 | 2.03 / 3.38 | 0.7 / 1.4 | 2.1 / 3.1 | [0, 422, 0] |
+| av1-aom-444-lossless | 415 | 29.9 | 3017 | 1.47 / 2.49 | 1.3 / 2.4 | 2.0 / 3.0 | [421, 0, 0] |
+
+- **AV1 4:4:4 无损（libaom 实时档 + 屏幕工具）经 Chrome 的 WebCodecs 解码，逐帧像素精确（421 / 0）**；4:2:0 有损的 SVT-AV1 / VP9 全部不一致（预期）。也就是说"AV1 无损"在浏览器里是一条能用的、像素精确的路径。
+- 字节：Settings 上 AV1 无损每帧 2.7 KB（活镜 2.2 KB，1.2×）；**NewPipe 上 22.9 KB 对活镜 4.2 KB（5.5×）**——差在活镜的运动 JPEG + 事后 Exact，AV1 无损要全部按无损付。
+- 浏览器解码 P50 / P95：wasm 的 hjvc 0.6–0.7 / 1.2–1.3 ms；WebCodecs 0.7–1.4 / 1.3–2.4 ms（NewPipe 上 AV1 无损 2.4 / 4.7）；上传：hjvc（脏区 `putImageData`）0.4 / 0.9 ms，`drawImage(VideoFrame)` 整帧 1.9–2.2 / 2.6–3.8 ms。两条路都远小于 16.7 ms，**浏览器端不是瓶颈**，与第一轮真机数据一致。
+- **「B 编码 ms」列对 `cmd:` 只是写 stdin 的时间**（编码在子进程里），不能和 hjvc 比；编码 CPU 看 §2 末尾的串行表。
+- 没测：手机上的 Chrome（硬件解码路径）、WebCodecs 的 H.264（`ivf` 装不了 H.264，要换封包格式）、慢网络下的积压行为、丢帧后 `resync` 重启子进程的恢复时间。
+
+**变更面**：`hj-session`（新 `rndr.rs`，`host.rs` 约 20 行）、`Config` 多一个 `rndr` 字段（测试和 JNI 入口写死 `"hjvc"`）、`mock_b`、查看端 `hj.js` / `lib.rs`（`hj_set_opaque` / `hj_frame_hash_rgba` / `hj_send_verify`）、`e2e/run.py` 与 `auto.js` 加 `watch` 场景。
 
 ## 8. 复现
 
@@ -211,7 +293,11 @@ python3 bench/cmp_codecs.py table --out table.md
 CMPWORK=$HOME/.cache/mm2/tmp/cmpcodecs-serial python3 bench/cmp_codecs.py run --subset drag3s --jobs 1 --codecs '^(hjvc-q0|x264rgb-medium|av1-screen)$'   # 串行计时
 HJ_CANDS=1 HJ_PARAMS="lossy_q=0,refine_q=0" $CARGO_TARGET_DIR/release/hj-bench --no-verify --out DIR --ledger DIR ~/corpus/trace   # 候选表示 / IBC / 压缩器 → DIR/cands.md
 HJ_ZSTD=7 HJ_PARAMS="lossy_q=60,refine_q=0" $CARGO_TARGET_DIR/release/hj-bench --no-verify --out DIR ~/corpus/trace            # zstd 级别
+python3 bench/cmp_codecs.py readme --out tables-x264-style.md     # 类似 hjvc/README 的小表
 python3 bench/cmp_charts.py bench/baseline/cmp-20261213-codecs
+python3 bench/cmp_rndr.py [--verify]                              # 浏览器端各 rndr（见 §7）
 ```
 
-外部工具：ffmpeg 9.0（libx264rgb / libx265 / libaom-av1 / libsvtav1 / ffv1 / png / libwebp / libjxl / h264_nvenc）、`x264`、`x265`、`aomenc`。原始数据：`codec-results.json`（448 条，每条 = 方案 × trace 的字节 / 帧数 / 错帧 / PSNR / 编码·解码 CPU）、`cands.json`。
+VVC 需要自己编译 `fraunhoferhhi/vvenc` 与 `vvdec`（cmake，安装到 `~/.cache/mm2/vvc`，见 `cmp_codecs.py` 顶部 `VVENC` / `VVDEC`）；不装就跳过 `vvc-*` 方案，其余不受影响。
+
+外部工具：ffmpeg 9.0（libx264rgb / libx265 / libaom-av1 / libsvtav1 / ffv1 / png / libwebp / libjxl / h264_nvenc）、`x264`、`x265`、`aomenc`。原始数据：`codec-results.json`（每条 = 方案 × trace 的字节 / 帧数 / 错帧 / PSNR / 编码·解码 CPU）、`codec-results-serial.json`（串行计时轮）、`cands.json`。
