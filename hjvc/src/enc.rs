@@ -469,50 +469,65 @@ impl Encoder {
                 // 每行被搬了哪些列格、从哪一行搬：整行都从同一个源行搬 → 只记 src 映射（不物化）；
                 // 只搬了一部分列 / 来自不同源行的行：整行 = 上一帧同一行，再把搬来的列覆盖上去（`part`）
                 let full_mask: u32 = (1u32 << (bounds.len() - 1)) - 1;
-                let mut cov: HashMap<usize, (usize, u32)> = HashMap::new();
-                let mut mixed: std::collections::HashSet<usize> = std::collections::HashSet::new();
-                for &(_, [sx, sy, dx, _dy, cw, ch]) in &found {
-                    let dy = _dy;
+                // 逐行覆盖信息用按行号的稠密数组（h 个），不用 HashMap：行数上千时哈希和分配是主要成本（原生 1080×2640）
+                let none = usize::MAX;
+                let mut cov_src = vec![none; h]; // 该行搬自上一帧的哪一行（第一个覆盖它的矩形）
+                let mut cov_mask = vec![0u32; h]; // 该行被搬来的列格并集
+                let mut mixed = vec![false; h];
+                for &(_, [sx, sy, dx, dy, cw, ch]) in &found {
                     let mask = (0..bounds.len() - 1).filter(|&c| bounds[c] >= dx && bounds[c + 1] <= dx + cw).fold(0u32, |m, c| m | 1 << c);
                     let _ = sx;
                     for r in 0..ch {
-                        let e = cov.entry(dy + r).or_insert((sy + r, 0));
-                        if e.0 != sy + r || (cw != w && mask == 0) {
-                            mixed.insert(dy + r);
+                        let row = dy + r;
+                        if cov_src[row] == none {
+                            cov_src[row] = sy + r;
                         }
-                        e.1 |= mask;
+                        if cov_src[row] != sy + r || (cw != w && mask == 0) {
+                            mixed[row] = true;
+                        }
+                        cov_mask[row] |= mask;
                     }
                 }
-                let mut part: HashMap<usize, Vec<u32>> = HashMap::new();
+                // 整行搬 / 部分搬：同一行可能有的矩形走前者、有的走后者（跨源行混搬），逐 (矩形, 行) 判定
+                let whole = |cw: usize, row: usize| cw == w || (!mixed[row] && cov_mask[row] == full_mask);
+                let mut is_part = vec![false; h];
+                for &(_, [_, _, _, dy, cw, ch]) in &found {
+                    for row in dy..dy + ch {
+                        if whole(cw, row) {
+                            m[row] = cov_src[row];
+                        } else {
+                            is_part[row] = true;
+                        }
+                    }
+                }
+                // 部分搬运的行（整行 = 上一帧同一行，再把搬来的列覆盖上去）按行号升序一次建好 cp.px；它们不能再有整行映射。
+                // 以前每个部分行单独 to_vec 进 HashMap 再整体 extend 一遍：同样的内容，多一次整屏级拷贝和上千次分配。
+                let mut pos = vec![none; h];
+                let mut cp = Patch::default();
+                let n_part = is_part.iter().filter(|&&x| x).count();
+                cp.px.reserve_exact(n_part * w);
+                for r in (0..h).filter(|&r| is_part[r]) {
+                    m[r] = r;
+                    pos[r] = cp.idx.len();
+                    cp.idx.insert(r, pos[r]);
+                    cp.px.extend_from_slice(&prev[r * w..(r + 1) * w]);
+                }
                 for &(_, [sx, sy, dx, dy, cw, ch]) in &found {
                     for r in 0..ch {
                         let row = dy + r;
-                        let (src_row, mask) = cov[&row];
-                        if cw == w || (!mixed.contains(&row) && mask == full_mask) {
-                            m[row] = src_row;
-                        } else {
-                            part.entry(row).or_insert_with(|| prev[row * w..(row + 1) * w].to_vec())[dx..dx + cw].copy_from_slice(&prev[(sy + r) * w + sx..][..cw]);
+                        if is_part[row] && !whole(cw, row) {
+                            cp.px[pos[row] * w + dx..][..cw].copy_from_slice(&prev[(sy + r) * w + sx..][..cw]);
                         }
                     }
                 }
-                // 部分搬运的行不能再有整行映射
-                for r in part.keys() {
-                    m[*r] = *r;
-                }
-                let mut keys: Vec<usize> = part.keys().copied().collect();
-                keys.sort_unstable();
-                let mut cp = Patch::default();
-                for (i, k) in keys.iter().enumerate() {
-                    cp.px.extend_from_slice(&part[k]);
-                    cp.idx.insert(*k, i);
-                }
                 // 只有 COPY 目标行的内容变了，其余行 src[r]==r，脏不脏同上一步
                 let (mut d2, mut n2) = (dirty.clone(), nd);
-                let mut touched: Vec<usize> = found.iter().flat_map(|(_, c)| c[3]..c[3] + c[5]).collect();
-                touched.sort_unstable();
-                touched.dedup();
-                for r in touched {
-                    let b = cp.row(r, w).unwrap_or(&prev[m[r] * w..(m[r] + 1) * w]);
+                let mut touched = vec![false; h];
+                for (_, c) in &found {
+                    touched[c[3]..c[3] + c[5]].fill(true);
+                }
+                for r in (0..h).filter(|&r| touched[r]) {
+                    let b = if pos[r] != none { &cp.px[pos[r] * w..(pos[r] + 1) * w] } else { &prev[m[r] * w..(m[r] + 1) * w] };
                     let ne = b != &cur[r * w..(r + 1) * w];
                     n2 = n2 - d2[r] as u32 + ne as u32;
                     d2[r] = ne;
