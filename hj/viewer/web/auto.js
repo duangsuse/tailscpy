@@ -267,7 +267,15 @@ export const installAuto = (app) => {
     rep.appSwitch = appSwitch;
     rep.pred = app.predStats || null;
     rep.trace = app.trace ? { rx: app.trace.rx, pred: app.trace.pred, in: app.trace.in, raf: app.trace.raf, errs: app.trace.errs || [], origin_ms: performance.timeOrigin } : null;
-    if (app.trace) rep.mem = { wasm_mb: +(app.x.memory.buffer.byteLength / 1048576).toFixed(1), js_heap_mb: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null };   // P0：A 端内存（仅 ?trace=1）
+    if (app.trace) {   // P0 / §4B：静止后画布像素 == 解码帧缓冲（显示层的预测 / 平滑不能留残影）
+      try {
+        const id = app.ctx.getImageData(0, 0, app.W, app.H).data, fb = new Uint8ClampedArray(app.x.memory.buffer, app.x.hj_fb_ptr(), app.W * app.H * 4);
+        let bad = 0;
+        for (let i = 0; i < fb.length; i += 4) if (id[i] !== fb[i] || id[i + 1] !== fb[i + 1] || id[i + 2] !== fb[i + 2]) bad++;
+        rep.canvas_bad_px = bad;
+      } catch (e) { rep.canvas_bad_px = -1; }
+    }
+    if (app.trace) rep.mem = { wasm_mb: +(app.x.memory.buffer.byteLength / 1048576).toFixed(1), js_heap_mb: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null, smooth: app.cli.smooth ? [...Array(12).keys()].map((i) => app.x.hj_smooth_stat(i)).concat([app.smoothOffs || 0]) : null };   // P0：A 端内存（仅 ?trace=1）
     rep.transport = app.transport || '';
     await fetch('/report', { method: 'POST', body: JSON.stringify(rep) });
     document.title = 'DONE';

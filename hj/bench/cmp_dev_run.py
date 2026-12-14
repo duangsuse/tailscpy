@@ -23,7 +23,7 @@ for spec in plan:
         k_ = (app, sc); cnt[k_] = cnt.get(k_, START) + 1
         tag = f"{app.split('.')[-1]}-{sc}-{cnt[k_]}"; d = os.path.join(out, tag); os.makedirs(d, exist_ok=True)
         pre = snap()
-        env = dict(os.environ, HJ_URL_EXTRA="&trace=1", MM2_PORT=str(port))
+        env = dict(os.environ, HJ_URL_EXTRA="&trace=1" + os.environ.get("CMP_URL", ""), MM2_PORT=str(port))
         p = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "e2e", "run.py"), "--port", str(port), "--app", app, "--auto", sc] + (["--fps", os.environ["CMP_FPS"]] if os.environ.get("CMP_FPS") else []) + os.environ.get("CMP_ARGS", "").split(), capture_output=True, text=True, timeout=240, env=env)
         open(os.path.join(d, "run.txt"), "w").write(p.stdout + "\n--stderr--\n" + p.stderr)
         open(os.path.join(d, "stats.json"), "w").write(get(port, "/stats", 10))

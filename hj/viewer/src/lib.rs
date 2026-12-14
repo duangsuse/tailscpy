@@ -11,6 +11,8 @@
 
 use std::cell::RefCell;
 
+mod smooth;
+
 use hjvc::Decoder;
 use hj_proto::frame as fmsg;
 use hj_proto::wire::{self, stream};
@@ -57,6 +59,8 @@ struct Viewer {
     /// 这条连接是不是"要的"（被踢掉 / 会话结束后置 0 → 不再自动重连）。
     want: bool,
     pred: Pred,
+    /// §4B 显示端滚动平滑（touch 拖动 / 惯性；滚轮仍走 `pred`）。
+    smooth: smooth::Smooth,
 }
 
 /// S4 重投影（只是显示层，不进任何缓存、不进哈希账）：滚轮发出去后 A 立即把滚动带按「还在路上的位移」平移显示。
@@ -88,6 +92,7 @@ thread_local! {
         status: String::new(), apps: String::new(), clip: String::new(), fid: 0, hash: 0, frames: 0,
         resyncing: false, opaque: false, seen: 0, layers: String::new(), stack_depth: 0, stack_top: String::new(), want: true,
         pred: Pred { on: true, active: false, epoch: 0, recent: std::collections::VecDeque::new(), lat: 80.0, gain: [1.0, 1.0], origins: std::collections::VecDeque::new(), inputs: std::collections::VecDeque::new(), view: Vec::new(), d: 0, miss: 0 },
+        smooth: smooth::Smooth::new(),
     }) };
 }
 
@@ -419,7 +424,7 @@ pub extern "C" fn hj_view(now_ms: f64) -> *const u8 {
         let Some(dec) = v.dec.as_ref() else { return std::ptr::null() };
         let p = &mut v.pred;
         if !p.active {
-            return std::ptr::null();
+            return smooth_view(v, now_ms);
         }
         if p.epoch != dec.epoch() || dec.band().is_none() {
             p.active = false;
@@ -464,6 +469,60 @@ pub extern "C" fn hj_view(now_ms: f64) -> *const u8 {
     })
 }
 
+/// §4B：记一次真实提交（时刻 ms、当前内容原点、epoch）。页面在直接画这一帧之前调用。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_smooth_commit(now_ms: f64) {
+    with(|v| {
+        if let (Some(dec), false) = (v.dec.as_ref(), v.opaque) {
+            let (o, e) = (dec.origin(), dec.epoch());
+            v.smooth.commit(now_ms, o, e);
+        }
+    });
+}
+
+/// §4B：开 / 关滚动平滑（页面 `?smooth=1`）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_smooth(on: u32) {
+    with(|v| {
+        v.smooth.on = on != 0;
+        if on == 0 {
+            v.smooth.reset();
+        }
+    });
+}
+
+/// §4B：此刻是否该由 rAF 循环接管显示（在平滑地滚、且滚轮预测没在跑）。页面据此决定要不要开 `hj_view` 循环。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_smooth_armed(now_ms: f64) -> u32 {
+    with(|v| (!v.pred.active && v.smooth.armed(now_ms)) as u32)
+}
+
+fn smooth_view(v: &mut Viewer, now_ms: f64) -> *const u8 {
+    let Some(dec) = v.dec.as_ref() else { return std::ptr::null() };
+    let sm = &mut v.smooth;
+    sm.stat[8] += 1;
+    let Some((back, dd)) = dec.prev_distinct() else {
+        sm.active = false;
+        return std::ptr::null();
+    };
+    if dec.band().is_none() {
+        sm.active = false;
+        return std::ptr::null();
+    }
+    let cur = dec.origin();
+    let Some(d) = sm.target(now_ms, cur, cur - dd) else {
+        sm.stat[9] += 1;
+        return std::ptr::null();
+    };
+    let (lo, hi) = dec.band().unwrap();
+    let (w, _) = dec.size();
+    let edge = if d > 0 { hi - 1 } else { lo };
+    let ph = dec.fb()[edge * w + 1];
+    sm.miss = dec.render_between(d, back, dd, &mut sm.view, ph) as u32;
+    sm.d = d;
+    sm.view.as_ptr().cast()
+}
+
 /// S4：现在 B 的内容原点（预测误差统计用：预测原点 = 它 + 偏移）。
 #[unsafe(no_mangle)]
 pub extern "C" fn hj_pred_origin() -> f64 {
@@ -473,7 +532,19 @@ pub extern "C" fn hj_pred_origin() -> f64 {
 /// S4：最近一次 `hj_view` 的偏移（行）。
 #[unsafe(no_mangle)]
 pub extern "C" fn hj_pred_d() -> i32 {
-    with(|v| if v.pred.active { v.pred.d as i32 } else { 0 })
+    with(|v| if v.pred.active { v.pred.d as i32 } else if v.smooth.active { v.smooth.d as i32 } else { 0 })
+}
+
+/// §4B 调试计数（trace 报告用）：0 armed 调用、1 armed 成功、2 提交数、3.. 失败原因（3 = 没开，4 = 变化不足两次，5 = 换向，6 = 太旧）、8 smooth_view 调用、9 smooth_view 返回 null。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_smooth_stat(i: u32) -> u32 {
+    with(|v| v.smooth.stat[(i as usize).min(11)])
+}
+
+/// 最近一次显示偏移的前沿占位行数（trace 用；没在平滑 / 预测时 0）。
+#[unsafe(no_mangle)]
+pub extern "C" fn hj_pred_miss() -> u32 {
+    with(|v| if v.pred.active { v.pred.miss } else if v.smooth.active { v.smooth.miss } else { 0 })
 }
 
 /// kind: 0 Tap(x,y) 1 Swipe(x,y→a,b) 2 Scroll(x,y,dx=a,dy=b,ms) 3 Back

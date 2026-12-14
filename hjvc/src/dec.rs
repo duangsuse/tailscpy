@@ -128,6 +128,23 @@ impl Decoder {
         self.origin
     }
 
+    /// 显示层（只读）：历史里最近一张与当前原点不同、且同一内容空间（epoch）的真实帧：`(距末尾第几张, 当前原点 − 它的原点)`。
+    /// 滚动平滑用它当「第二张真实纹理」；找不到（刚换页 / 历史里原点都一样）返回 None。
+    pub fn prev_distinct(&self) -> Option<(usize, i64)> {
+        let n = self.hist.len();
+        let (o, e) = (*self.hist_o.back()?, *self.hist_e.back()?);
+        (1..n).find(|&b| self.hist_o[n - 1 - b] != o && self.hist_e[n - 1 - b] == e).map(|b| (b, o - self.hist_o[n - 1 - b]))
+    }
+
+    /// 显示层（只读，不进任何缓存 / 哈希）：两张真实纹理之间的显示位置。显示原点 = 当前原点 + `d`；
+    /// 带内第 y 行优先取当前帧第 `y + d` 行，当前帧没有的行取 `back` 帧之前那张的第 `y + d + dd` 行（`dd` 见 `prev_distinct`），
+    /// 两张都没有的（超出两张真实帧覆盖的前沿）填 `ph`；带外照抄当前帧。返回占位行数。
+    pub fn render_between(&self, d: i64, back: usize, dd: i64, out: &mut Vec<u32>, ph: u32) -> usize {
+        let n = self.hist.len();
+        let prev = if back >= 1 && back < n { Some(self.hist[n - 1 - back].as_slice()) } else { None };
+        render_between(self.fb(), prev, self.w, self.h, self.band, d, dd, out, ph)
+    }
+
     pub fn size(&self) -> (usize, usize) {
         (self.w, self.h)
     }
@@ -392,6 +409,39 @@ impl Decoder {
         }
         Ok(())
     }
+}
+
+/// 见 `Decoder::render_between`。
+#[allow(clippy::too_many_arguments)]
+pub fn render_between(cur: &[u32], prev: Option<&[u32]>, w: usize, h: usize, band: Option<(usize, usize)>, d: i64, dd: i64, out: &mut Vec<u32>, ph: u32) -> usize {
+    out.clear();
+    out.extend_from_slice(cur);
+    let Some((lo, hi)) = band else { return 0 };
+    let mut miss = 0;
+    for y in lo..hi.min(h) {
+        let src = y as i64 + d;
+        if d == 0 {
+            break;
+        }
+        let row = &mut out[y * w..(y + 1) * w];
+        if src >= lo as i64 && src < hi as i64 {
+            let s = src as usize;
+            row.copy_from_slice(&cur[s * w..(s + 1) * w]);
+            continue;
+        }
+        let ps = src + dd;
+        match prev {
+            Some(p) if ps >= lo as i64 && ps < hi as i64 => {
+                let s = ps as usize;
+                row.copy_from_slice(&p[s * w..(s + 1) * w]);
+            }
+            _ => {
+                row.fill(ph);
+                miss += 1;
+            }
+        }
+    }
+    miss
 }
 
 /// 见 `Decoder::render_shift`（快照版：评测拿旧帧的画面与滚动带算）。

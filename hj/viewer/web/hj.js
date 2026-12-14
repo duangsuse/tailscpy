@@ -64,6 +64,7 @@ class App {
     this.cli = { wheelMul: +(localStorage.getItem('hjWheel') || 1), predict: localStorage.getItem('hjPredict') !== '0', predLat: +(localStorage.getItem('hjPredLat') || 80) };
     if (this.params.get('predLat')) this.cli.predLat = +this.params.get('predLat');
     if (this.params.get('predict')) this.cli.predict = this.params.get('predict') !== '0';
+    this.cli.smooth = this.params.get('smooth') === '1';   // §4B 显示端滚动平滑（实验开关，默认关）
     this.retry = 0;
     this.retryTimer = 0;
     this.want = true;
@@ -154,6 +155,7 @@ class App {
     this.x.hj_init(this.params.get('verify') === '1' ? 1 : 0);
     if (this.rndr !== 'hjvc') this.x.hj_set_opaque(1);
     this.x.hj_predict(this.cli.predict ? 1 : 0, this.cli.predLat);
+    this.x.hj_smooth(this.cli.smooth ? 1 : 0);
     const t = new Uint8Array(32);
     for (let i = 0; i < 32; i++) t[i] = parseInt(tok.substr(2 * i, 2), 16);
     this.withBytes(t, (tp) => this.withStr('mm1 ' + navigator.userAgent.slice(-40), (np, nn) => this.x.hj_hello(tp, np, nn)));
@@ -296,6 +298,7 @@ class App {
   afterFrame(fl, t0, nbytes) {
     this.rx.bytes += nbytes;
     if (fl & FLAGS.FRAME) {
+      this.smoothArm();   // §4B：先记账提交、判断要不要由 rAF 循环接管（接管了 paint() 就不直接画真实帧）
       this.paint();
       if (this.trace && this.trace.cur) { const c = this.trace.cur; c.paint = performance.now(); c.direct = this.predRaf ? 0 : 1; this.trace.rx.push(c); this.trace.cur = null; }
       this.rx.frames++;
@@ -363,6 +366,15 @@ class App {
     this.ctx.putImageData(this.img, 0, 0, x0, y0, x1 - x0, y1 - y0);
   }
 
+  // §4B 显示端滚动平滑：记账这次真实提交 (时刻, 原点) → 在平滑地滚就由 rAF 循环接管显示（predTick 里 hj_view 走平滑分支）。
+  // 接管时 paint() 直接 return，不先直接画这一帧真实画面（否则下一个 tick 的平滑位置会落在它后面 = 反跳）。
+  smoothArm() {
+    if (!this.cli.smooth) return;
+    const now = performance.now();
+    this.x.hj_smooth_commit(now);
+    if (!this.predRaf && now >= (this.smoothOffUntil || 0) && this.x.hj_smooth_armed(now)) { this.smoothTick = true; this.smoothN = 0; this.predStart(); }
+  }
+
   // S4 重投影：滚轮之后每个 rAF 画「滚动带按未确认位移平移」的画面，直到残差收回 / 放弃预测，再整屏画一次帧缓冲
   predStart() {
     if (!this.predRaf) this.predRaf = requestAnimationFrame(() => this.predTick());
@@ -370,12 +382,25 @@ class App {
 
   predTick() {
     const t0 = performance.now();
+    // §4B：高刷屏（180 Hz）上每个 rAF 都整屏 putImageData 会把主线程 / GPU 上传占满（实测出现 100 ms 级 rAF 长间隔）；
+    // 平滑只需要比提交率（60/s）更均匀的位置，两次绘制至少隔 12 ms（≤ ~80 Hz），中间的 rAF 什么都不画
+    if (this.smoothTick && this.lastDraw && t0 - this.lastDraw < 12) { this.predRaf = requestAnimationFrame(() => this.predTick()); return; }
+    this.lastDraw = t0;
     const p = this.x.hj_view(t0);
     if (!this.img || this.img.width !== this.W || this.img.height !== this.H) this.img = new ImageData(this.W, this.H);
     this.img.data.set(new Uint8ClampedArray(this.x.memory.buffer, p || this.x.hj_fb_ptr(), this.W * this.H * 4));
     this.ctx.putImageData(this.img, 0, 0);
     const ms = performance.now() - t0;
-    this.hud.pred = Math.max(this.hud.pred || 0, ms);   // 主线程单帧耗时（最大值，HUD / 测试读）
+    this.hud.pred = Math.max(this.hud.pred || 0, ms);
+    // §4B 预算：平滑每帧要把整屏拷进 ImageData 再上传，原生分辨率 + 软件画布会占满主线程、反而拖慢收帧 / 解码 → 超预算就关 3 s（回真实帧，不影响正确性）
+    if (this.cli.smooth && p && this.smoothTick) {
+      this.smoothN = (this.smoothN || 0) + 1;   // 前 8 个 tick 只热身（首个 tick 常含 JIT / 分配）
+      this.smoothMs = this.smoothMs ? this.smoothMs * 0.7 + ms * 0.3 : ms;
+      if ((this.smoothN > 8 && this.smoothMs > 6) || ms > 15) {
+        this.smoothOffUntil = performance.now() + 3000; this.smoothMs = 0; this.smoothOffs = (this.smoothOffs || 0) + 1;
+        this.x.hj_smooth(0); this.x.hj_smooth(1);   // 清轨迹：下一个 hj_view 返回 null，画真实帧并结束循环
+      }
+    }   // 主线程单帧耗时（最大值，HUD / 测试读）
     this.predStats = this.predStats || { frames: 0, maxMs: 0, sumMs: 0, ticks: 0, absD: 0, maxD: 0 };
     this.predStats.ticks += 1;
     const d = Math.abs(this.x.hj_pred_d());
@@ -396,10 +421,11 @@ class App {
       this.predStats.errSum = (this.predStats.errSum || 0) + e;
       this.predStats.errMax = Math.max(this.predStats.errMax || 0, e);
     }
-    if (this.trace) this.trace.pred.push([t0, this.x.hj_pred_d(), o, p ? 1 : 0]);
+    if (this.trace) this.trace.pred.push([t0, this.x.hj_pred_d(), o, p ? 1 : 0, this.x.hj_pred_miss()]);
     this.predStats.frames += p ? 1 : 0;
     this.predStats.maxMs = Math.max(this.predStats.maxMs, ms);
     this.predStats.sumMs += ms;
+    if (!p) this.smoothTick = false;
     this.predRaf = p ? requestAnimationFrame(() => this.predTick()) : 0;
   }
 

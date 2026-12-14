@@ -26,6 +26,18 @@ def one(d):
     segs, _ = C.windows("drag3s", tr)
     o = {"base": base, "t0": t0, "t1": t1}
     T = base["T_ms_raf_p50"]
+    # 每个 rAF 实际呈现的原点：预测 / 平滑循环（trace.pred = [t, d, 真实原点, 是否画了, 占位行]）在那个 rAF 里画了就用 o+d，否则是最新已提交的真实原点
+    import bisect
+    pred_ = tr.get("pred") or []; pq_ = [p_[0] for p_ in pred_]; pt = [c["paint"] for c in rx]
+    # 显示更新事件序列：平滑 / 预测循环每个 tick 画一次（o + d，d 只在真画了平滑画面时计），循环没在跑时每次提交直接画一次真实帧（direct=1）。
+    # 屏幕上的内容 = 最近一次显示更新（样本保持）。不靠 rAF 时间戳去对齐（高刷屏下 rAF 回调与 tick 的时间戳可能差几 ms）。
+    upd_ = sorted([(p_[0], p_[2] + (p_[1] if p_[3] else 0)) for p_ in pred_] + [(c["paint"], c["o"]) for c in rx if c.get("direct", 1)])
+    uq_ = [u[0] for u in upd_]
+    def shown_at(r):
+        i = bisect.bisect_right(uq_, r + 2.5) - 1
+        if i >= 0: return upd_[i][1]
+        k = bisect.bisect_right(pt, r) - 1
+        return rx[k]["o"] if k >= 0 else None
     # 首变：A 同端。touch-down → 第一个 origin 变化的提交；另报第一个 move 起算与此时手指已走的距离
     o0 = next((c["o"] for c in reversed(rx) if c["paint"] <= t0), 0)   # 触摸前最后一个提交的原点
     y0 = next(y for t, ph, y in ins if ph == 0)
@@ -72,23 +84,45 @@ def one(d):
         if r: res.append(r)
     if res: o["line_fit"] = {"vel_px_s": [round(r[0]) for r in res], "rms_px": round(st.mean(r[1] for r in res), 2), "p95_px": round(st.mean(r[2] for r in res), 2), "max_px": round(max(r[3] for r in res), 1)}
     # 显示层均匀度：每个 rAF 时刻“已提交的最新原点”（浏览器下一次呈现用到的内容）；相邻 rAF 的步长，0 步 = 这个 vsync 没有新内容（随后常跟一个双倍步）。无头 Chromium 的 rAF 是 60 Hz 代理，不是真实屏幕
-    import bisect
-    raf = tr["raf"]; pt = [c["paint"] for c in rx]; sh = []
+    raf = tr["raf"]; sh = []
     for a, b in segs:
         rs = [r for r in raf if a <= r <= b]
-        sh += [(rx[bisect.bisect_right(pt, r) - 1]["o"]) for r in rs if bisect.bisect_right(pt, r) > 0]
+        sh += [x for x in (shown_at(r) for r in rs) if x is not None]
+    # 显示更新级别的均匀度（与刷新率无关）：恒速窗口内各次显示更新 (时刻, 原点) 对匀速直线的残差；以及相邻更新间隔的均匀度（CV）
+    ur, uiv = [], []
+    for a_, b_ in segs:
+        uu = [u for u in upd_ if a_ <= u[0] <= b_]
+        if len(uu) > 8:
+            rr = lin_resid(uu)
+            if rr: ur.append(rr)
+            uiv += [y[0] - x[0] for x, y in zip(uu, uu[1:])]
+    if ur: o["update_fit"] = {"rms_px": round(st.mean(r[1] for r in ur), 2), "p95_px": round(st.mean(r[2] for r in ur), 2), "max_px": round(max(r[3] for r in ur), 1),
+                              "interval_cv": round(st.pstdev(uiv) / st.mean(uiv), 3), "interval_p95_ms": round(C.pct(uiv, 0.95), 1), "rate_per_s": round(len(uiv) / sum(b_ - a_ for a_, b_ in segs) * 1000, 1)}
+    # 显示层反跳：恒速窗口内，相邻两次显示更新（平滑 tick / 直接画真实帧）的原点与该窗口运动方向相反的步（数量、总像素、最大像素）
+    rv = []
+    for a_, b_ in segs:
+        ss = [u[1] for u in upd_ if a_ <= u[0] <= b_]
+        dl = [y - x for x, y in zip(ss, ss[1:])]
+        if len(dl) > 8:
+            sg = 1 if sum(dl) >= 0 else -1; rv += [-sg * x for x in dl if x * sg < 0]
+    o["display_reverse"] = {"steps": len(rv), "px_sum": sum(rv), "px_max": max(rv, default=0)}
     ds = [abs(y - x) for x, y in zip(sh, sh[1:])]
     if len(ds) > 8:
         md = st.median(d_ for d_ in ds if d_ > 0) if any(d_ > 0 for d_ in ds) else 0
         o["display_level"] = {"rafs": len(ds), "zero_step_share": round(sum(1 for d_ in ds if d_ == 0) / len(ds), 3), "step_cv": round(st.pstdev(ds) / (sum(ds) / len(ds)), 3), "step_px_median": md,
                               "off_30pct_share": round(sum(1 for d_ in ds if md and (d_ > 1.3 * md or d_ < 0.7 * md)) / len(ds), 3)}
-    # 显示位置（每个 rAF 实际呈现的最新已提交原点）对匀速直线的残差：不随 rAF 频率（60/180 Hz）变化，可跨有头/无头比较
+    # 显示位置（每个 rAF 实际呈现的原点）对匀速直线的残差：不随 rAF 频率（60/180 Hz）变化，可跨有头/无头比较
     dres = []
     for a, b in segs:
-        pts = [(r, rx[bisect.bisect_right(pt, r) - 1]["o"]) for r in raf if a <= r <= b and bisect.bisect_right(pt, r) > 0]
+        pts = [(r, shown_at(r)) for r in raf if a <= r <= b and shown_at(r) is not None]
         rr = lin_resid(pts)
         if rr: dres.append(rr)
     if dres: o["display_fit"] = {"rms_px": round(st.mean(r[1] for r in dres), 2), "p95_px": round(st.mean(r[2] for r in dres), 2), "max_px": round(max(r[3] for r in dres), 1)}
+    pw = [p_ for p_ in pred_ if any(a <= p_[0] <= b for a, b in segs)]
+    if pw:
+        dd_ = [p_[1] for p_ in pw if p_[3]]
+        o["smooth"] = {"ticks": len(pw), "drawn_share": round(sum(1 for p_ in pw if p_[3]) / len(pw), 3), "d_min": min(dd_) if dd_ else 0, "d_max": max(dd_) if dd_ else 0,
+                       "miss_rows_per_tick": round(sum((p_[4] if len(p_) > 4 else 0) for p_ in pw) / len(pw), 2), "miss_ticks_share": round(sum(1 for p_ in pw if len(p_) > 4 and p_[4] > 0) / len(pw), 3)}
     # 拐点：手指方向翻转后，origin 第一次反向的延迟；方向翻转总数 vs 期望；常速段外的提交间隔
     turns = [t0 + 750 * k for k in (1, 2, 3)]
     allc = [c for c in rx if t0 <= c["paint"] <= t1 + 300]
@@ -103,6 +137,17 @@ def one(d):
         first = next(((t, d_) for t, d_ in steps if t > tt and d_ * prev[0] < 0), None)
         if first: tl.append(round(first[0] - tt, 1))
     o["turn_reversal_latency_ms"] = tl
+    # 换向时显示层：显示出的原点首次反向的延迟（同 turn_reversal_latency_ms 的口径，但用实际呈现的位置），以及换向窗口里显示位置对真实帧（hold）的最大偏离
+    tld, dev_ = [], []
+    for tt in turns:
+        rs_ = [r for r in raf if tt - 30 <= r <= tt + 200]
+        sh_ = [(r, shown_at(r), (lambda k: rx[k]["o"] if k >= 0 else None)(bisect.bisect_right(pt, r) - 1)) for r in rs_]
+        sh_ = [x for x in sh_ if x[1] is not None and x[2] is not None]
+        dev_ += [abs(a_ - b_) for _, a_, b_ in sh_]
+        pre = [y[1] - x[1] for x, y in zip(sh_, sh_[1:]) if y[0] <= tt + 5 and y[1] != x[1]][-1:] or [0]
+        first = next((y[0] for x, y in zip(sh_, sh_[1:]) if y[0] > tt and (y[1] - x[1]) * pre[0] < 0), None)
+        if first is not None: tld.append(round(first - tt, 1))
+    o["turn_display"] = {"reversal_latency_ms": tld, "max_dev_from_real_px": max(dev_, default=0)}
     tw = [c for c in rx if any(tt <= c["paint"] <= tt + 150 for tt in turns)]
     iv = []
     for tt in turns:
@@ -164,11 +209,17 @@ def table(groups):
           row("采集后段抖动 |Δ提交−Δ采集| P50 ms", lambda o: o["uniform"]["post_capture_jitter_ms(|Δpaint-Δcb|)"]["p50"]), row("同上 P95 ms", lambda o: o["uniform"]["post_capture_jitter_ms(|Δpaint-Δcb|)"]["p95"]),
           row("【显示层，rAF 代理】0 步占比（vsync 无新内容）", lambda o: o["display_level"]["zero_step_share"], 3), row("【显示层】步长 CV", lambda o: o["display_level"]["step_cv"], 3), row("【显示层】步长偏离中位 ±30% 的占比", lambda o: o["display_level"]["off_30pct_share"], 3),
           row("显示位置对匀速直线的残差 RMS px", lambda o: o["line_fit"]["rms_px"], 2), row("残差 P95 px", lambda o: o["line_fit"]["p95_px"], 2), row("残差最大 px", lambda o: o["line_fit"]["max_px"]),
-          row("【显示】每 rAF 实际呈现原点对直线 残差 RMS px", lambda o: o["display_fit"]["rms_px"], 2), row("【显示】残差 P95 px", lambda o: o["display_fit"]["p95_px"], 2), row("【显示】残差最大 px", lambda o: o["display_fit"]["max_px"]), "",
+          row("【显示】每 rAF 实际呈现原点对直线 残差 RMS px", lambda o: o["display_fit"]["rms_px"], 2), row("【显示】残差 P95 px", lambda o: o["display_fit"]["p95_px"], 2), row("【显示】残差最大 px", lambda o: o["display_fit"]["max_px"]),
+          row("【显示更新】对匀速直线残差 RMS px（与刷新率无关）", lambda o: o["update_fit"]["rms_px"], 2), row("【显示更新】残差 P95 px", lambda o: o["update_fit"]["p95_px"], 2), row("【显示更新】残差最大 px", lambda o: o["update_fit"]["max_px"], 1),
+          row("【显示更新】速率 /s", lambda o: o["update_fit"]["rate_per_s"], 1), row("【显示更新】间隔 CV", lambda o: o["update_fit"]["interval_cv"], 3), row("【显示更新】间隔 P95 ms", lambda o: o["update_fit"]["interval_p95_ms"], 1),
+          row("【显示】反跳：与运动方向相反的显示更新步数", lambda o: o["display_reverse"]["steps"], 0), row("【显示】反跳：总像素 px", lambda o: o["display_reverse"]["px_sum"], 0), row("【显示】反跳：最大单步 px", lambda o: o["display_reverse"]["px_max"], 0),
+          row("平滑：rAF 循环画了的占比", lambda o: o["smooth"]["drawn_share"], 3), row("平滑：显示偏移 d 最小 px", lambda o: o["smooth"]["d_min"], 0), row("平滑：d 最大 px", lambda o: o["smooth"]["d_max"], 0),
+          row("平滑：前沿占位行/tick", lambda o: o["smooth"]["miss_rows_per_tick"], 2), "",
           "**拖动全程：首变、拐点、反跳、停稳**", "", hd,
           row("首变：touch-down → 首个原点变化提交 ms", lambda o: g(o, "first_change", "from_down_ms")), row("首变：首个 move 起算 ms", lambda o: g(o, "first_change", "from_first_move_ms")), row("首变到达时手指已走 px", lambda o: g(o, "first_change", "finger_px_at_arrival")),
           row("拐点：手指换向 → 原点首次反向 ms", lambda o: st.median(o["turn_reversal_latency_ms"]) if o["turn_reversal_latency_ms"] else None),
           row("拐点 150 ms 内提交数/次", lambda o: o["turn_window"]["commits_per_turn(150ms)"]), row("拐点窗口提交间隔 P95 ms", lambda o: o["turn_window"]["interval_ms"]["p95"]), row("拐点窗口 >1.5T %", lambda o: 100 * o["turn_window"]["gt1.5T"]),
+          row("拐点：手指换向 → 【显示】原点首次反向 ms", lambda o: st.median(o["turn_display"]["reversal_latency_ms"]) if o["turn_display"]["reversal_latency_ms"] else None), row("拐点窗口：显示对真实帧最大偏离 px", lambda o: o["turn_display"]["max_dev_from_real_px"], 0),
           row("原点方向翻转次数（期望 3）", lambda o: o["origin_sign_flips"]["flips"], 0), row("恒速窗口内与手指反向的步", lambda o: o["base"]["origin_reverse_steps"], 0),
           row("手指→显示滞后 ms（网格最优）", lambda o: o["base"]["display_lag_ms_best"], 0),
           row("抬手后收到的帧数", lambda o: o["settle"].get("frames_after_up"), 0), row("停稳：最后源变化帧 → Exact 提交 ms", lambda o: o["settle"].get("last_source_change_to_exact_ms")), row("超出 1 s 触发点的部分 ms", lambda o: o["settle"].get("over_1s_ms")),
