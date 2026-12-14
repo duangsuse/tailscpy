@@ -82,6 +82,13 @@ def one(d):
         md = st.median(d_ for d_ in ds if d_ > 0) if any(d_ > 0 for d_ in ds) else 0
         o["display_level"] = {"rafs": len(ds), "zero_step_share": round(sum(1 for d_ in ds if d_ == 0) / len(ds), 3), "step_cv": round(st.pstdev(ds) / (sum(ds) / len(ds)), 3), "step_px_median": md,
                               "off_30pct_share": round(sum(1 for d_ in ds if md and (d_ > 1.3 * md or d_ < 0.7 * md)) / len(ds), 3)}
+    # 显示位置（每个 rAF 实际呈现的最新已提交原点）对匀速直线的残差：不随 rAF 频率（60/180 Hz）变化，可跨有头/无头比较
+    dres = []
+    for a, b in segs:
+        pts = [(r, rx[bisect.bisect_right(pt, r) - 1]["o"]) for r in raf if a <= r <= b and bisect.bisect_right(pt, r) > 0]
+        rr = lin_resid(pts)
+        if rr: dres.append(rr)
+    if dres: o["display_fit"] = {"rms_px": round(st.mean(r[1] for r in dres), 2), "p95_px": round(st.mean(r[2] for r in dres), 2), "max_px": round(max(r[3] for r in dres), 1)}
     # 拐点：手指方向翻转后，origin 第一次反向的延迟；方向翻转总数 vs 期望；常速段外的提交间隔
     turns = [t0 + 750 * k for k in (1, 2, 3)]
     allc = [c for c in rx if t0 <= c["paint"] <= t1 + 300]
@@ -156,7 +163,8 @@ def table(groups):
           row("速度 CV（按采集间隔）", lambda o: o["uniform"]["vel_by_capture_dt_cv"], 3), row("速度 CV（按 B 发送间隔）", lambda o: o["uniform"]["vel_by_send_dt_cv"], 3), row("速度 CV（按 A 提交间隔）", lambda o: o["uniform"]["vel_by_paint_dt_cv"], 3),
           row("采集后段抖动 |Δ提交−Δ采集| P50 ms", lambda o: o["uniform"]["post_capture_jitter_ms(|Δpaint-Δcb|)"]["p50"]), row("同上 P95 ms", lambda o: o["uniform"]["post_capture_jitter_ms(|Δpaint-Δcb|)"]["p95"]),
           row("【显示层，rAF 代理】0 步占比（vsync 无新内容）", lambda o: o["display_level"]["zero_step_share"], 3), row("【显示层】步长 CV", lambda o: o["display_level"]["step_cv"], 3), row("【显示层】步长偏离中位 ±30% 的占比", lambda o: o["display_level"]["off_30pct_share"], 3),
-          row("显示位置对匀速直线的残差 RMS px", lambda o: o["line_fit"]["rms_px"], 2), row("残差 P95 px", lambda o: o["line_fit"]["p95_px"], 2), row("残差最大 px", lambda o: o["line_fit"]["max_px"]), "",
+          row("显示位置对匀速直线的残差 RMS px", lambda o: o["line_fit"]["rms_px"], 2), row("残差 P95 px", lambda o: o["line_fit"]["p95_px"], 2), row("残差最大 px", lambda o: o["line_fit"]["max_px"]),
+          row("【显示】每 rAF 实际呈现原点对直线 残差 RMS px", lambda o: o["display_fit"]["rms_px"], 2), row("【显示】残差 P95 px", lambda o: o["display_fit"]["p95_px"], 2), row("【显示】残差最大 px", lambda o: o["display_fit"]["max_px"]), "",
           "**拖动全程：首变、拐点、反跳、停稳**", "", hd,
           row("首变：touch-down → 首个原点变化提交 ms", lambda o: g(o, "first_change", "from_down_ms")), row("首变：首个 move 起算 ms", lambda o: g(o, "first_change", "from_first_move_ms")), row("首变到达时手指已走 px", lambda o: g(o, "first_change", "finger_px_at_arrival")),
           row("拐点：手指换向 → 原点首次反向 ms", lambda o: st.median(o["turn_reversal_latency_ms"]) if o["turn_reversal_latency_ms"] else None),

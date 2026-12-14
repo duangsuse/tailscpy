@@ -41,7 +41,7 @@ def analyze(d, kind):
     rx = tr["rx"]; raf = tr["raf"]
     out = {"dir": os.path.basename(d), "verify": [s["verify_ok"], s["verify_bad"], s["verify_lost"]], "session": {k: s[k] for k in ("frames", "cap_frames", "slot_skip", "bp_wait_ms")}, "env": env["pre"] | {"post_temp": env["post"]["temp"]}}
     rafd = [b - a for a, b in zip(raf, raf[1:]) if b - a < 200]
-    T = pct(rafd, 0.5) or 16.67; out["T_ms_raf_p50"] = round(T, 2); out["raf_gaps_gt_1.5T"] = round(sum(1 for x in rafd if x > 1.5 * T) / max(1, len(rafd)), 4)
+    T = float(os.environ["P0_T"]) if os.environ.get("P0_T") else (pct(rafd, 0.5) or 16.67); out["T_ms_raf_p50"] = round(T, 2); out["raf_gaps_gt_1.5T"] = round(sum(1 for x in rafd if x > 1.5 * T) / max(1, len(rafd)), 4)
     segs, (w0, w1) = windows(kind, tr)
     out["steps"] = [{"name": x["name"], "lat_ms": x.get("lat_ms"), "frames": x.get("frames"), "kb": x.get("kbytes")} for x in r["steps"]]
     if not segs: return out, rows, rx

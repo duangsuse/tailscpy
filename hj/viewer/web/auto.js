@@ -100,6 +100,21 @@ export const installAuto = (app) => {
           steps.push(await app.step(`fling-${nm}-${i}`, flick(app.W / 2, app.H * y0, app.H * y1), 5000));
         }
       }
+    } else if (kind === 'edge') {
+      // 到边回弹（P0 补测）：先用滚轮（-50，往顶部）连发把列表滚到顶，再在边缘继续向下拉 600 ms、停 300 ms、松手；?trace=1 时多留尾段看过冲 / 回弹期间的帧。分析见 bench/p0_scen.py
+      const wh = (dy) => { if (app.trace) app.trace.in.push([performance.now(), 9, dy]); app.x.hj_wheel(app.W / 2, app.H * 0.7, 0, dy, Math.round(performance.now()) >>> 0); app.x.hj_input_flush(); app.drain(); };
+      steps.push(await app.step('edge-reach', async () => { for (let k = 0; k < 10; k++) { for (let i = 0; i < 30; i++) { wh(-50); await sleep(16); } await sleep(150); } }, 3000));
+      await app.settle(600, 4000);
+      const x = app.W / 2, ya = app.H * 0.35, yb = app.H * 0.75;   // wheel -50 是往顶部滚 → 到顶后手指继续向下拉（同向过拉）
+      const st = await app.step('edge-push', async () => {
+        const st_t0 = performance.now();
+        app.touch(0, 0, x, ya, 1, st_t0); app.x.hj_input_flush(); app.drain();
+        for (let i = 1; i <= 75; i++) { await sleep(8); app.touch(1, 0, x, ya + (yb - ya) * i / 75, 1, performance.now()); app.x.hj_input_flush(); app.drain(); }
+        await sleep(300);
+        app.touch(2, 0, x, yb, 0, performance.now()); app.x.hj_input_flush(); app.drain();
+      }, 3000);
+      steps.push(st);
+      if (app.trace) { st.up_t = performance.now(); await sleep(+(app.params.get('tail') || 2200)); }
     } else if (kind === 'drag3s') {
       // 持续拖动 3 s（触摸点沿三角波来回，每 8 ms 一个 move）：量拖动期间页面收到的帧率（doc/70-tasks N0.6 的 fps）
       const x = app.W / 2, ya = app.H * 0.75, yb = app.H * 0.35, T = 3000, per = 1500;
@@ -252,6 +267,7 @@ export const installAuto = (app) => {
     rep.appSwitch = appSwitch;
     rep.pred = app.predStats || null;
     rep.trace = app.trace ? { rx: app.trace.rx, pred: app.trace.pred, in: app.trace.in, raf: app.trace.raf, errs: app.trace.errs || [], origin_ms: performance.timeOrigin } : null;
+    if (app.trace) rep.mem = { wasm_mb: +(app.x.memory.buffer.byteLength / 1048576).toFixed(1), js_heap_mb: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null };   // P0：A 端内存（仅 ?trace=1）
     rep.transport = app.transport || '';
     await fetch('/report', { method: 'POST', body: JSON.stringify(rep) });
     document.title = 'DONE';
