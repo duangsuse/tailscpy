@@ -1,6 +1,6 @@
 > 这里保留 v2 设计记录，旧路径和计划不是现状。当前入口见 [README](../../README.md)、[goal-v3](../../goal-v3.md) 和 [协议](PROTOCOL.md)。
 
-> **S1 之后的结构以 [goal-v2.md](../../goal-v2.md) §4 的 S1 状态为准**：host 已拆成 `session`（编码调度 / 会话 / 管理端点）+ `transport`（axum + wtransport）+ `host`（JNI 薄层），Kotlin 按 Capture / Input / A11y / Settings 四接口拆；本目录其余文档是 mm2 时期写的，涉及“手写 HTTP / WS / H3”“`server.rs`”“命令管道”处已过时。
+> **S1 之后的结构以 [goal-v2.md](../../legacy/goal-v2.md) §4 的 S1 状态为准**：host 已拆成 `session`（编码调度 / 会话 / 管理端点）+ `transport`（axum + wtransport）+ `host`（JNI 薄层），Kotlin 按 Capture / Input / A11y / Settings 四接口拆；本目录其余文档是 mm2 时期写的，涉及“手写 HTTP / WS / H3”“`server.rs`”“命令管道”处已过时。
 
 # mm2 · 活镜重建（给执行者 Sonnet high）
 

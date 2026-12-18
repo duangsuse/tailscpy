@@ -30,4 +30,4 @@ cargo test --locked --workspace       # Rust；仅测库加 -p hjvc 替代 --wor
 cargo run --release -p hj-bench -- --twice ~/corpus/trace
 ```
 
-主线工具版本见 `hj/.mise.toml`。完整构建需要 Android SDK/NDK、JDK、Kotlin、cargo-ndk、wasm32-unknown-unknown；单独开发 HJVC 不需要 Android 工具链。发行构建缓存与测试大文件放磁盘，不要塞进共享 `/tmp`。旧版任务见 [goal-v2](goal-v2.md)。
+主线工具版本见 `hj/.mise.toml`。完整构建需要 Android SDK/NDK、JDK、Kotlin、cargo-ndk、wasm32-unknown-unknown；单独开发 HJVC 不需要 Android 工具链。发行构建缓存与测试大文件放磁盘，不要塞进共享 `/tmp`。旧版任务见 [goal-v2](legacy/goal-v2.md)。

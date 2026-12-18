@@ -1,4 +1,4 @@
-> **历史文档**：开发请从 [goal-v3.md](goal-v3.md) 开始。原 `v2/` 对应 `hj/`，其中 `codec/` → 仓库根 `hjvc/`，`proto/` → 仓库根 `proto/`，`host/src/` → `hj/src/`。
+> **历史文档**：开发请从 [goal-v3.md](../goal-v3.md) 开始。原 `v2/` 对应 `hj/`，其中 `codec/` → 仓库根 `hjvc/`，`proto/` → 仓库根 `proto/`，`host/src/` → `hj/src/`。
 
 # 活镜 · 新方案（goal-v2）
 
